@@ -21,10 +21,11 @@ class QiniuStorageService {
   QiniuStorageService._internal();
 
   /// 直传用的 dio：不带 baseUrl、不挂拦截器，避免把业务 token 带到七牛域名
+  /// 注意：本项目是 dio 4.x，超时参数是毫秒 int 而不是 Duration
   static final Dio _uploadDio = Dio(BaseOptions(
-    connectTimeout: const Duration(seconds: 30),
-    sendTimeout: const Duration(seconds: 120),
-    receiveTimeout: const Duration(seconds: 120),
+    connectTimeout: 30000,
+    sendTimeout: 120000,
+    receiveTimeout: 120000,
     validateStatus: (_) => true,
   ));
 
@@ -42,8 +43,8 @@ class QiniuStorageService {
 
     try {
       // 1. 取上传票据
-      final resp =
-          await HttpRequest.request(Method.get, "/qiniu/upload-token?prefix=$prefix");
+      final resp = await HttpRequest.request(
+          Method.get, "/qiniu/upload-token?prefix=$prefix");
       final data = (resp as Map?)?['data'] as Map?;
       final uploadUrl = data?['uploadUrl'] as String?;
       final publicUrl = data?['url'] as String?;

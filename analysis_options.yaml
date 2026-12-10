@@ -28,6 +28,13 @@ analyzer:
     use_key_in_widget_constructors: ignore
     use_string_in_part_of_directives: ignore
     use_super_parameters: ignore
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - macos/**
+    - linux/**
 include: package:flutter_lints/flutter.yaml
 
 linter:
