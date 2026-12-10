@@ -6,6 +6,8 @@ import 'package:journal/components/journal_toast.dart';
 import 'package:journal/core/app_theme_colors.dart';
 import 'package:journal/pages/image_preview_page.dart';
 import 'package:flutter_card_swiper/flutter_card_swiper.dart';
+import 'package:journal/config/feature_flags.dart';
+
 import 'controller.dart';
 
 class RandomPhotoPage extends StatelessWidget {
@@ -44,49 +46,54 @@ class RandomPhotoPage extends StatelessWidget {
               const SizedBox(height: 20),
 
               const Text(
-                '分享与生成',
+                kWechatShareEnabled ? '分享与生成' : '分享照片',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 16),
 
-              // 👇 新增：配置项区域
-              Container(
-                decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? Colors.white.withOpacity(0.05)
-                      : Colors.black.withOpacity(0.03),
-                  borderRadius: BorderRadius.circular(16),
+              // 这两个开关只为「拍立得海报」服务（上云生成二维码 / AI 写文案），
+              // 微信分享关掉后一并隐藏，免得点了没效果还白调上传和 AI
+              if (kWechatShareEnabled) ...[
+                // 👇 配置项区域
+                Container(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Colors.white.withOpacity(0.05)
+                        : Colors.black.withOpacity(0.03),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    children: [
+                      Obx(() => SwitchListTile(
+                            title: const Text('上传原图生成二维码',
+                                style: TextStyle(fontSize: 14)),
+                            subtitle: const Text('开启后他人扫码可看高清原图',
+                                style: TextStyle(
+                                    fontSize: 12, color: Colors.grey)),
+                            value: controller.state.enableCosUpload.value,
+                            activeColor: Colors.blueAccent,
+                            onChanged: (val) =>
+                                controller.state.enableCosUpload.value = val,
+                          )),
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                      Obx(() => SwitchListTile(
+                            title: const Text('AI 撰写手帐文案',
+                                style: TextStyle(fontSize: 14)),
+                            subtitle: const Text('让 AI 为这张照片写一段散文',
+                                style: TextStyle(
+                                    fontSize: 12, color: Colors.grey)),
+                            value: controller.state.enableAiComment.value,
+                            activeColor: Colors.orangeAccent,
+                            onChanged: (val) =>
+                                controller.state.enableAiComment.value = val,
+                          )),
+                    ],
+                  ),
                 ),
-                child: Column(
-                  children: [
-                    Obx(() => SwitchListTile(
-                          title: const Text('上传原图生成二维码',
-                              style: TextStyle(fontSize: 14)),
-                          subtitle: const Text('开启后他人扫码可看高清原图',
-                              style:
-                                  TextStyle(fontSize: 12, color: Colors.grey)),
-                          value: controller.state.enableCosUpload.value,
-                          activeColor: Colors.blueAccent,
-                          onChanged: (val) =>
-                              controller.state.enableCosUpload.value = val,
-                        )),
-                    const Divider(height: 1, indent: 16, endIndent: 16),
-                    Obx(() => SwitchListTile(
-                          title: const Text('AI 撰写手帐文案',
-                              style: TextStyle(fontSize: 14)),
-                          subtitle: const Text('让 AI 为这张照片写一段散文',
-                              style:
-                                  TextStyle(fontSize: 12, color: Colors.grey)),
-                          value: controller.state.enableAiComment.value,
-                          activeColor: Colors.orangeAccent,
-                          onChanged: (val) =>
-                              controller.state.enableAiComment.value = val,
-                        )),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 20),
+              ],
 
+              // 分享原图走系统分享（share_plus），不依赖微信 SDK，保持可用
               // 原有的分享原图卡片
               _buildShareCard(
                 context,
@@ -100,20 +107,22 @@ class RandomPhotoPage extends StatelessWidget {
                 },
               ),
 
-              const SizedBox(height: 16),
+              if (kWechatShareEnabled) ...[
+                const SizedBox(height: 16),
 
-              // 原有的海报卡片
-              _buildShareCard(
-                context,
-                title: '制作拍立得海报',
-                subtitle: '包含拍摄日期与地点信息的精美边框',
-                icon: Icons.auto_awesome_outlined,
-                color: Colors.orangeAccent,
-                onTap: () {
-                  Get.back();
-                  controller.sharePhoto(context, withBorder: true);
-                },
-              ),
+                // 原有的海报卡片（走 fluwx.share，需要微信开放平台配置）
+                _buildShareCard(
+                  context,
+                  title: '制作拍立得海报',
+                  subtitle: '包含拍摄日期与地点信息的精美边框',
+                  icon: Icons.auto_awesome_outlined,
+                  color: Colors.orangeAccent,
+                  onTap: () {
+                    Get.back();
+                    controller.sharePhoto(context, withBorder: true);
+                  },
+                ),
+              ],
               const SizedBox(height: 10),
             ],
           ),
