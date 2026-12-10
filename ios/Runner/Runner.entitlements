@@ -2,19 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>aps-environment</key>
-	<string>development</string>
-	<key>com.apple.developer.applesignin</key>
-	<array>
-		<string>Default</string>
-	</array>
-	<key>com.apple.developer.associated-domains</key>
-	<array>
-		<string>applinks:journal.uuorb.com</string>
-	</array>
-	<key>com.apple.security.application-groups</key>
-	<array>
-		<string>group.com.uuorb.journal_v2</string>
-	</array>
+	<!-- 个人免费 Apple 账号不支持 Push / Sign in with Apple / App Groups / Associated Domains。
+	     本地真机调试先清空；接入付费开发者账号后按需加回。 -->
 </dict>
 </plist>
