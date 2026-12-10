@@ -156,7 +156,7 @@ class ChatController extends GetxController {
   void formatAndReply(text, id, context) {
     HttpRequest.request(
       Method.get,
-      "/ai/format/v2?sentence=$text&activityId=${activity.value.activityId}",
+      "/ai/format?sentence=$text&activityId=${activity.value.activityId}",
       fail: (code, msg) {
         messages.removeWhere((element) => element.id == id);
         var reMessage = types.TextMessage(
@@ -450,7 +450,11 @@ class ChatController extends GetxController {
       JournalToast.showLoading(context);
       HttpRequest.request(Method.get,
           "/ai/tts?sentence=$text&activityId=${activity.value.activityId}",
-          fail: (code, msg) {}, success: (data) async {
+          fail: (code, msg) {
+        // 失败时如果不管，loading toast 会一直挂着
+        JournalToast.dismiss();
+        JournalToast.showError(context, "语音合成失败");
+      }, success: (data) async {
         JournalToast.dismiss();
         final player = AudioPlayer();
         // 1. 解码 Base64
@@ -477,7 +481,12 @@ class ChatController extends GetxController {
 
 class MyBufferSource extends StreamAudioSource {
   final List<int> bytes;
-  MyBufferSource(this.bytes);
+
+  /// 后端 /ai/tts 返回的是 WAV（DeepSeek TTS 输出 wav，24kHz / 16bit / 单声道）。
+  /// 之前写死 audio/mpeg，播放器会按 MP3 去解码，直接播不出声音。
+  final String contentType;
+
+  MyBufferSource(this.bytes, {this.contentType = 'audio/wav'});
 
   @override
   Future<StreamAudioResponse> request([int? start, int? end]) async {
@@ -487,7 +496,7 @@ class MyBufferSource extends StreamAudioSource {
       sourceLength: bytes.length,
       contentLength: end - start,
       offset: start,
-      contentType: 'audio/mpeg',
+      contentType: contentType,
       stream: Stream.value(bytes.sublist(start, end)),
     );
   }

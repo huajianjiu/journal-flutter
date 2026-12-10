@@ -14,6 +14,13 @@ import 'package:journal/util/toast_util.dart';
 
 import 'logic.dart';
 
+/// Apple 登录暂时下线。
+///
+/// 后端 `/user/login/apple` 已经停用（校验需要付费的 Apple 开发者账号，
+/// 原实现里硬编码的是作者的 kid/iss/client_id）。这里先隐藏入口，
+/// 将来接入自己的开发者账号后，把下面开关改成 true 并恢复后端接口即可。
+const bool kAppleLoginEnabled = false;
+
 class LoginPage extends StatelessWidget {
   const LoginPage({Key? key}) : super(key: key);
 
@@ -247,9 +254,10 @@ class LoginPage extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 _buildSwitchModeButton(logic, appColors),
-                if (Platform.isIOS) SizedBox(width: 60.w),
-                if (Platform.isIOS)
+                if (kAppleLoginEnabled && Platform.isIOS) SizedBox(width: 60.w),
+                if (kAppleLoginEnabled && Platform.isIOS)
                   _buildAppleButton(context, logic, appColors),
+                // 这个间距原本是 Apple 与微信之间；Apple 隐藏后仍保留，用来和左侧按钮隔开
                 if (Platform.isIOS && SpUtil.getWeChatInstalled())
                   SizedBox(width: 60.w),
                 if (SpUtil.getWeChatInstalled())
