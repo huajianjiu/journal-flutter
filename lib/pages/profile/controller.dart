@@ -20,7 +20,7 @@ import 'package:journal/services/journal_backup_service.dart';
 import 'package:journal/pages/tabbar_layout/controller.dart';
 import 'package:journal/request/request.dart';
 
-import 'package:journal/util/cos.dart';
+import 'package:journal/util/qiniu_storage.dart';
 import 'package:journal/util/dialog_util.dart';
 import 'package:journal/util/media_util.dart';
 import 'package:journal/util/sp_util.dart';
@@ -288,7 +288,7 @@ class ProfileController extends GetxController {
     // 2. 上传 (自动处理 Loading UI)
     String userId = user.value.userId;
     if (context.mounted) {
-      String? url = await TencentCosService().uploadFile(
+      String? url = await QiniuStorageService().uploadFile(
           filePath: file.path,
           userId: userId,
           prefix: "avatar",

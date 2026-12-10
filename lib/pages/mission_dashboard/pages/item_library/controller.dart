@@ -7,7 +7,7 @@ import 'package:journal/components/journal_toast.dart';
 import 'package:journal/core/log.dart';
 import 'package:journal/models/item_library_model.dart';
 import 'package:journal/request/request.dart';
-import 'package:journal/util/cos.dart';
+import 'package:journal/util/qiniu_storage.dart';
 import 'package:journal/util/media_util.dart';
 
 class ItemLibraryController extends GetxController {
@@ -165,7 +165,7 @@ class ItemLibraryController extends GetxController {
 
       if (context.mounted) {
         // 2. 上传到腾讯云 COS
-        String? url = await TencentCosService().uploadFile(
+        String? url = await QiniuStorageService().uploadFile(
             filePath: file.path,
             userId: userId,
             prefix: "item_img", // 修改前缀为物品图片

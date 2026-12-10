@@ -10,7 +10,7 @@ import 'package:journal/models/photo_item.dart';
 import 'package:journal/models/user.dart';
 import 'package:journal/request/request.dart';
 import 'package:journal/services/kimi_service.dart';
-import 'package:journal/util/cos.dart';
+import 'package:journal/util/qiniu_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:flutter_card_swiper/flutter_card_swiper.dart';
@@ -289,7 +289,7 @@ class PhotoController extends GetxController {
     if (state.enableCosUpload.value) {
       if (!context.mounted) return;
       JournalToast.show(context, '正在将照片加密上云...');
-      url = await TencentCosService().uploadFile(
+      url = await QiniuStorageService().uploadFile(
           filePath: compressedFile.path,
           userId: user.value.userId,
           prefix: "album",

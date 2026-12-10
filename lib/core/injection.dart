@@ -5,7 +5,6 @@ import 'package:journal/core/flutter_error.dart';
 import 'package:journal/core/log.dart';
 import 'package:journal/core/page_state.dart';
 import 'package:journal/services/local_server.dart';
-import 'package:journal/util/cos.dart';
 import 'package:journal/util/screen_util.dart';
 import 'package:journal/util/sp_util.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,7 +33,7 @@ class Injection {
         appId: "wx30e85737940da4af",
         universalLink: "https://journal.uuorb.com/app/");
     SpUtil.setWeChatInstalled(await Fluwx().isWeChatInstalled);
-    await TencentCosService.init();
+    // 七牛直传不需要初始化 SDK：上传票据由后端签发，用 dio 直接 PUT
 
     await LocalServer.start();
   }
