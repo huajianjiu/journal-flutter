@@ -21,6 +21,14 @@ import 'logic.dart';
 /// 将来接入自己的开发者账号后，把下面开关改成 true 并恢复后端接口即可。
 const bool kAppleLoginEnabled = false;
 
+/// 微信登录暂时下线。
+///
+/// 后端 `tencent.wechat.open.appid/secret` 还是占位符，客户端 `fluwx` 里注册的
+/// 也是作者的 AppID 和 Universal Link（journal.uuorb.com），所以点了必然失败。
+/// 个人主体要接入微信登录，前提是名下有已备案、上线满 30 天、累计用户 ≥ 100
+/// 的小程序，暂时做不到。等这些就绪后把开关改成 true 再补配置。
+const bool kWechatLoginEnabled = false;
+
 class LoginPage extends StatelessWidget {
   const LoginPage({Key? key}) : super(key: key);
 
@@ -253,15 +261,16 @@ class LoginPage extends StatelessWidget {
         Obx(() => Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                // 手机号/邮箱切换按钮保留，它不是第三方登录
                 _buildSwitchModeButton(logic, appColors),
-                if (kAppleLoginEnabled && Platform.isIOS) SizedBox(width: 60.w),
-                if (kAppleLoginEnabled && Platform.isIOS)
-                  _buildAppleButton(context, logic, appColors),
-                // 这个间距原本是 Apple 与微信之间；Apple 隐藏后仍保留，用来和左侧按钮隔开
-                if (Platform.isIOS && SpUtil.getWeChatInstalled())
+                if (kAppleLoginEnabled && Platform.isIOS) ...[
                   SizedBox(width: 60.w),
-                if (SpUtil.getWeChatInstalled())
+                  _buildAppleButton(context, logic, appColors),
+                ],
+                if (kWechatLoginEnabled && SpUtil.getWeChatInstalled()) ...[
+                  SizedBox(width: 60.w),
                   _buildWechatButton(context, logic, appColors),
+                ],
               ],
             )),
         SizedBox(height: 40.h),
