@@ -1,8 +1,8 @@
-import 'dart:io';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:journal/util/file_image_provider.dart';
 
 class ImagePreviewPage extends StatefulWidget {
   final List<String> urls;
@@ -87,22 +87,34 @@ class _ImagePreviewPageState extends State<ImagePreviewPage> {
                   final isNetwork = url.startsWith('http');
 
                   // 3. 构建单张可交互图片
-                  return isNetwork
-                      ? ExtendedImage.network(
-                          url,
-                          fit: BoxFit.contain,
-                          mode: ExtendedImageMode.gesture, // 开启手势模式
-                          enableSlideOutPage: true, // 核心：允许这张图片被下拉拖出！
-                          initGestureConfigHandler: _gestureConfig,
-                          loadStateChanged: _loadStateChanged,
-                        )
-                      : ExtendedImage.file(
-                          File(url),
-                          fit: BoxFit.contain,
-                          mode: ExtendedImageMode.gesture,
-                          enableSlideOutPage: true,
-                          initGestureConfigHandler: _gestureConfig,
-                        );
+                  if (isNetwork) {
+                    return ExtendedImage.network(
+                      url,
+                      fit: BoxFit.contain,
+                      mode: ExtendedImageMode.gesture,
+                      enableSlideOutPage: true,
+                      initGestureConfigHandler: _gestureConfig,
+                      loadStateChanged: _loadStateChanged,
+                    );
+                  }
+
+                  final imageProvider = localFileImageProvider(url);
+                  if (imageProvider == null) {
+                    return const Center(
+                      child: Text(
+                        '本地图片预览不支持 Web',
+                        style: TextStyle(color: CupertinoColors.white),
+                      ),
+                    );
+                  }
+
+                  return ExtendedImage(
+                    image: imageProvider,
+                    fit: BoxFit.contain,
+                    mode: ExtendedImageMode.gesture,
+                    enableSlideOutPage: true,
+                    initGestureConfigHandler: _gestureConfig,
+                  );
                 },
               ),
             ),

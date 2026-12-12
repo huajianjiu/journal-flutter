@@ -9,6 +9,7 @@ import 'package:journal/core/log.dart';
 import 'package:journal/models/photo_item.dart';
 import 'package:journal/models/user.dart';
 import 'package:journal/request/request.dart';
+import 'package:journal/util/avatar_image_provider.dart';
 import 'package:journal/services/kimi_service.dart';
 import 'package:journal/util/qiniu_storage.dart';
 import 'package:path_provider/path_provider.dart';
@@ -247,7 +248,7 @@ class PhotoController extends GetxController {
           userId: '',
           nickname: '',
           vip: false,
-          avatarUrl: 'https://cdn.uuorb.com/blog/suyu_LOGO_Full.png')
+          avatarUrl: kDefaultAvatarAsset)
       .obs;
 
 // 👇 优化后的 sharePhoto 方法，加入本地压缩策略与用户配置项拦截

@@ -9,6 +9,7 @@ import 'package:journal/core/app_theme_colors.dart';
 import 'package:journal/pages/profile/backup_actions_sheet.dart';
 import 'package:journal/pages/tabbar_layout/controller.dart';
 import 'package:journal/routers.dart';
+import 'package:journal/util/avatar_image_provider.dart';
 import 'package:journal/util/dialog_util.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:remixicon/remixicon.dart';
@@ -110,8 +111,8 @@ class ProfilePage extends GetView<ProfileController> {
                             width: 2),
                       ),
                       child: ClipOval(
-                        child: Image.network(
-                          user.avatarUrl,
+                        child: Image(
+                          image: avatarImageProvider(user.avatarUrl),
                           height: 64.r,
                           width: 64.r,
                           fit: BoxFit.cover,

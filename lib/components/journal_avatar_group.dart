@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:journal/util/avatar_image_provider.dart';
 
 class JournalAvatarGroup extends StatelessWidget {
   final List<String> avatarUrls; // 头像图片链接列表
@@ -38,7 +39,7 @@ class JournalAvatarGroup extends StatelessWidget {
         Positioned(
           left: i * (size - overlap),
           child: _buildCircleItem(
-            image: NetworkImage(avatarUrls[i]),
+            image: avatarImageProvider(avatarUrls[i]),
           ),
         ),
       );
