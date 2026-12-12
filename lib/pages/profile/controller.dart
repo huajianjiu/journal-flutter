@@ -21,10 +21,10 @@ import 'package:journal/pages/tabbar_layout/controller.dart';
 import 'package:journal/request/request.dart';
 
 import 'package:journal/util/qiniu_storage.dart';
+import 'package:journal/util/avatar_image_provider.dart';
 import 'package:journal/util/dialog_util.dart';
 import 'package:journal/util/media_util.dart';
 import 'package:journal/util/sp_util.dart';
-import 'package:tpns_flutter_plugin/tpns_flutter_plugin.dart';
 
 class ProfileController extends GetxController {
   final JournalBackupService _backupService = JournalBackupService();
@@ -38,7 +38,7 @@ class ProfileController extends GetxController {
           userId: '',
           nickname: '',
           vip: false,
-          avatarUrl: 'https://cdn.uuorb.com/blog/suyu_LOGO_Full.png')
+          avatarUrl: kDefaultAvatarAsset)
       .obs;
 
   _initData() {
@@ -330,12 +330,10 @@ class ProfileController extends GetxController {
     JournalDialog.show(
       context,
       title: "确认退出登录？",
-      content: "确定要退出当前账号吗？退出后无法收到新消息通知。",
+      content: "确定要退出当前账号吗？",
       onConfirm: () {
         SpUtil.removeToken();
         Get.offAllNamed('/login');
-        final XgFlutterPlugin tpush = XgFlutterPlugin();
-        tpush.cleanAccounts();
       },
     );
   }
@@ -344,8 +342,6 @@ class ProfileController extends GetxController {
     JournalDialog.show(context, title: "确认注销账号？", onConfirm: () {
       SpUtil.removeToken();
       Get.offAllNamed('/login');
-      final XgFlutterPlugin tpush = XgFlutterPlugin();
-      tpush.cleanAccounts();
     });
   }
 

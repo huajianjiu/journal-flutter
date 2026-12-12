@@ -89,10 +89,6 @@ dependencies:
   file_picker: ^10.3.8
   screenshot: ^3.0.0 # 用于将带边框的 Widget 转换为图片
   qr_flutter: ^4.1.0 # 用于生成二维码
-  tpns_flutter_plugin:
-    git:
-      url: https://github.com/TencentCloud/TPNS-Flutter-Plugin
-      ref: V1.3.8
   map_launcher: ^4.4.2
   carousel_slider: ^5.1.2
   avatar_glow: ^3.0.1

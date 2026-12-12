@@ -49,8 +49,6 @@ android {
         versionName = flutterVersionName
         
         manifestPlaceholders = [
-            XG_ACCESS_ID: "1234567890",
-            XG_ACCESS_KEY: "ABCDEFGHIJKL",
             applicationName: "android.app.Application"
         ]
     }
