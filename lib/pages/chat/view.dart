@@ -24,6 +24,7 @@ class ChatPage extends GetView<ChatController> {
     // 2. 获取主题色
     final appColors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
 
     // 设置状态栏
     SystemChrome.setSystemUIOverlayStyle(
@@ -215,7 +216,7 @@ class ChatPage extends GetView<ChatController> {
               // ==============================
               Positioned.fill(
                 top: 110.h,
-                bottom: 100.h,
+                bottom: 100.h + keyboardInset,
                 child: ShaderMask(
                   // 顶部渐隐遮罩：使用 Alpha 通道遮罩
                   shaderCallback: (Rect bounds) {
@@ -265,10 +266,15 @@ class ChatPage extends GetView<ChatController> {
               // 7. 底部浮动输入框
               // ==============================
               Positioned(
-                bottom: 20,
                 left: 0,
                 right: 0,
-                child: buildFloatingInput(context),
+                bottom: 0,
+                child: AnimatedPadding(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  padding: EdgeInsets.only(bottom: keyboardInset),
+                  child: buildFloatingInput(context),
+                ),
               ),
             ],
           ),

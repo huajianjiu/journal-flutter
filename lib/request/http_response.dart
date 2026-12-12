@@ -13,7 +13,7 @@ class Result<T> {
   factory Result.fromJson(Map<String, dynamic> json) {
     return Result<T>()
       ..code = json['code']
-      ..errorMsg = json['errorMsg']
+      ..errorMsg = (json['errorMsg'] ?? json['msg'])?.toString()
       ..data = json['data'] as T;
   }
 

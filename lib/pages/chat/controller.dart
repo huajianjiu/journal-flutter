@@ -24,6 +24,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'package:journal/models/ai_presets.dart';
+import 'chat_request_guard.dart';
 
 class ChatController extends GetxController {
   ChatController();
@@ -73,6 +74,8 @@ class ChatController extends GetxController {
           "assets/icons/img_avatar_new.png");
 
   RxList<types.Message> messages = RxList();
+  final ChatRequestGuard _requestGuard = ChatRequestGuard();
+  String? _activeLoadingMessageId;
 
   final focusNode = FocusNode();
   static List<String> animationList = [
@@ -126,12 +129,21 @@ class ChatController extends GetxController {
   }
 
   void handleSendPressed(types.PartialText message, context) {
-    if (message.text.isEmpty) return;
+    final text = message.text.trim();
+    final sequence = _requestGuard.begin(text);
+    if (sequence < 0) return;
+
+    final previousLoadingId = _activeLoadingMessageId;
+    if (previousLoadingId != null) {
+      messages.removeWhere((element) => element.id == previousLoadingId);
+    }
+
+    final now = DateTime.now();
     final textMessage = types.TextMessage(
       author: user,
-      createdAt: DateTime.now().millisecondsSinceEpoch,
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      text: message.text,
+      createdAt: now.millisecondsSinceEpoch,
+      id: "user-${now.microsecondsSinceEpoch}",
+      text: text,
     );
 
     messages.insert(0, textMessage);
@@ -140,53 +152,66 @@ class ChatController extends GetxController {
 
     var loadingMessage = types.TextMessage(
         author: aiUser,
-        createdAt: DateTime.now().millisecondsSinceEpoch,
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        createdAt: now.millisecondsSinceEpoch,
+        id: "ai-${now.microsecondsSinceEpoch}",
         text: '对方正在输入...');
     messages.insert(0, loadingMessage);
+    _activeLoadingMessageId = loadingMessage.id;
     update(['chat']);
     if (keyboardMode.value) {
       focusNode.requestFocus();
     }
 
-    formatAndReply(textMessage.text, loadingMessage.id, context);
+    formatAndReply(textMessage.text, loadingMessage.id, sequence);
   }
 
-  void formatAndReply(text, id, context) {
-    HttpRequest.request(
-      Method.get,
-      "/ai/format?sentence=$text&activityId=${activity.value.activityId}",
-      fail: (code, msg) {
-        messages.removeWhere((element) => element.id == id);
-        var reMessage = types.TextMessage(
-            author: aiUser,
-            text: "未获取有效信息",
-            createdAt: DateTime.now().millisecondsSinceEpoch,
-            id: DateTime.now().millisecondsSinceEpoch.toString());
-        // 删除思考中...
-        messages.insert(0, reMessage);
-        animationName.value = "No";
-        HttpRequest.request(Method.get,
-            "/ai/chat?sentence=$text&activityId=${activity.value.activityId}",
-            success: (data) {
-          showBubble(data.toString());
-        });
+  void formatAndReply(String text, String loadingId, int sequence) {
+    final activityId = activity.value.activityId.trim();
+    if (activityId.isEmpty) {
+      _replaceLoadingWithText(
+        sequence,
+        loadingId,
+        '请先选择账本后再记账',
+      );
+      return;
+    }
 
-        update(["chat"]);
+    final path = Uri(
+      path: "/ai/format",
+      queryParameters: {
+        "sentence": text,
+        "activityId": activityId,
+      },
+    ).toString();
+
+    HttpRequest.request<dynamic>(
+      Method.get,
+      path,
+      fail: (code, msg) {
+        if (!_isActiveRequest(sequence, loadingId)) return;
+        if (shouldFallbackToChat(code, msg)) {
+          _chatFallback(text, activityId, loadingId, sequence);
+          return;
+        }
+        _replaceLoadingWithText(
+          sequence,
+          loadingId,
+          _formatFailureMessage(code),
+          animation: "No",
+        );
       },
       success: (data) {
-        praise(text);
+        if (!_isActiveRequest(sequence, loadingId)) return;
+        messages.removeWhere((element) => element.id == loadingId);
+        _activeLoadingMessageId = null;
+
         try {
-          // 如果是纯文本（非记账数据），或者你想在记账成功时也说句话
           if (data is! List && data is! Map) {
-            // 假设后端有时候直接返回字符串
             showBubble(data.toString());
           } else {
-            // 记账成功，也可以让角色卖个萌
             showBubble("记下来啦！每笔开销都要精打细算哦~");
           }
           Log().d("AI返回数据: $data");
-          messages.removeWhere((element) => element.id == id);
 
           if (data is List) {
             int now = DateTime.now().millisecondsSinceEpoch;
@@ -199,7 +224,9 @@ class ChatController extends GetxController {
                   author: aiUser,
                   metadata: {"msgType": "expense", ...expense.toJson()},
                   createdAt: fakeTimestamp,
-                  id: expense.expenseId);
+                  id: expense.expenseId.isEmpty
+                      ? "expense-$fakeTimestamp-$i"
+                      : expense.expenseId);
 
               messages.insert(0, reMessage);
             }
@@ -210,41 +237,120 @@ class ChatController extends GetxController {
                 author: aiUser,
                 metadata: {"msgType": "expense", ...expense.toJson()},
                 createdAt: DateTime.now().millisecondsSinceEpoch,
-                id: expense.expenseId);
+                id: expense.expenseId.isEmpty
+                    ? "expense-${DateTime.now().microsecondsSinceEpoch}"
+                    : expense.expenseId);
             messages.insert(0, reMessage);
+          } else {
+            messages.insert(
+              0,
+              _aiTextMessage(data.toString()),
+            );
           }
 
           update(["chat"]);
+          praise(text, sequence);
 
-          // 检查是否需要显示评分弹窗
           _checkAndShowRatingPrompt();
 
-          // 3. 刷新数据
           eventBus.fire(const NeedRefreshData(
               refreshChartsList: true,
               refreshActivityList: true,
               refreshCurrentActivity: true));
         } catch (e) {
           Log().d("解析失败: $e");
-          // 解析失败，把原始返回显示出来用于调试
-          var reMessage = types.TextMessage(
-              author: aiUser,
-              text: "解析错误: $data",
-              createdAt: DateTime.now().millisecondsSinceEpoch,
-              id: DateTime.now().millisecondsSinceEpoch.toString());
-          messages.insert(0, reMessage);
+          messages.insert(0, _aiTextMessage("处理失败，请稍后重试"));
           update(["chat"]);
         }
       },
     );
   }
 
-  void praise(sentence) {
-    DateTime.now().millisecondsSinceEpoch.toString();
+  void _chatFallback(
+    String text,
+    String activityId,
+    String loadingId,
+    int sequence,
+  ) {
+    final query = <String, String>{"sentence": text};
+    if (activityId.isNotEmpty) query["activityId"] = activityId;
+    final path = Uri(path: "/ai/chat", queryParameters: query).toString();
+
+    HttpRequest.request<dynamic>(
+      Method.get,
+      path,
+      success: (data) {
+        final reply = data is String ? data.trim() : "";
+        if (reply.isEmpty) {
+          _replaceLoadingWithText(
+            sequence,
+            loadingId,
+            "暂时无法回复，请稍后重试",
+            animation: "No",
+          );
+          return;
+        }
+        _replaceLoadingWithText(sequence, loadingId, reply, animation: "Wave");
+        showBubble(reply);
+      },
+      fail: (code, msg) {
+        _replaceLoadingWithText(
+          sequence,
+          loadingId,
+          code == 809 ? "操作过于频繁，请稍后再试" : "暂时无法回复，请稍后重试",
+          animation: "No",
+        );
+      },
+    );
+  }
+
+  bool _isActiveRequest(int sequence, String loadingId) {
+    return _requestGuard.isCurrent(sequence) &&
+        _activeLoadingMessageId == loadingId;
+  }
+
+  void _replaceLoadingWithText(
+    int sequence,
+    String loadingId,
+    String text, {
+    String? animation,
+  }) {
+    if (!_isActiveRequest(sequence, loadingId)) return;
+    messages.removeWhere((element) => element.id == loadingId);
+    messages.insert(0, _aiTextMessage(text));
+    _activeLoadingMessageId = null;
+    if (animation != null) animationName.value = animation;
+    update(["chat"]);
+  }
+
+  types.TextMessage _aiTextMessage(String text) {
+    final now = DateTime.now();
+    return types.TextMessage(
+      author: aiUser,
+      text: text,
+      createdAt: now.millisecondsSinceEpoch,
+      id: "ai-${now.microsecondsSinceEpoch}",
+    );
+  }
+
+  String _formatFailureMessage(int code) {
+    if (code >= 10000) return "网络连接失败，请稍后重试";
+    if (code == 809) return "处理过于频繁，请稍后再试";
+    return "处理失败，请稍后重试";
+  }
+
+  void praise(String sentence, int sequence) {
     HttpRequest.request(
       Method.get,
-      "/ai/praise/advance?sentence=$sentence&activityId=${activity.value.activityId}",
+      Uri(
+        path: "/ai/praise/advance",
+        queryParameters: {
+          "sentence": sentence,
+          "activityId": activity.value.activityId,
+        },
+      ).toString(),
       success: (data) {
+        if (!_requestGuard.isCurrent(sequence)) return;
         // 【修改】夸奖的话最适合用气泡显示了！
         showBubble(data.toString());
 
