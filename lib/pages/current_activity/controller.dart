@@ -25,6 +25,7 @@ class CurrentActivityController extends GetxController {
   Timer? _searchDebounce;
   StreamSubscription<NeedRefreshData>? _refreshSubscription;
   int _queryGeneration = 0;
+  bool _isSilentRefreshing = false;
   String searchKeyword = '';
   bool searchPending = false;
   String? listError;
@@ -38,6 +39,8 @@ class CurrentActivityController extends GetxController {
   RxInt pageNum = 0.obs;
   RxBool hasNextPage = true.obs;
   RxBool isLoading = false.obs;
+  RxBool isPageLoading = true.obs;
+  int _pageLoadRequestId = 0;
   final Map<String, Expense> _loadedExpenses = {};
 
   void updateView() {
@@ -46,20 +49,24 @@ class CurrentActivityController extends GetxController {
 
   RxList<Activity> activityList = <Activity>[].obs;
 
-  void fetchAllActivityList() {
+  Future<void> fetchAllActivityList() async {
     Log().d("fetchAllActivityList");
-    HttpRequest.request(
-      Method.get,
-      "/activity/list/all",
-      success: (data) {
-        Log().d("activityList data: ${activityList.toString()}");
-        activityList.value =
-            (data as List).map((e) => Activity.fromJson(e)).toList();
-
-        update(["activity_list"]);
-      },
-      fail: (code, msg) {},
-    );
+    try {
+      final response = await HttpRequest.request<dynamic>(
+        Method.get,
+        "/activity/list/all",
+      );
+      if (response is! Map || response['code'] != 0) return;
+      final data = response['data'];
+      if (data is! List) return;
+      activityList.value = data
+          .whereType<Map>()
+          .map((item) => Activity.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
+      update(["activity_list"]);
+    } catch (error) {
+      Log().d("加载账本列表失败: $error");
+    }
   }
 
   Future<void> getExpenseList({int targetPage = 1}) async {
@@ -191,12 +198,30 @@ class CurrentActivityController extends GetxController {
         : getExpenseList(targetPage: 1);
   }
 
-  Future<void> initData() async {
+  Future<void> initData({bool showPageLoading = true}) async {
+    final requestId = ++_pageLoadRequestId;
+    if (showPageLoading) {
+      isPageLoading.value = true;
+      update(["current_activity"]);
+    }
+
     _searchDebounce?.cancel();
     searchPending = false;
-    _clearResults();
-    currentActivity.value = Activity.empty();
-    update(["current_activity"]);
+    if (showPageLoading) {
+      _isSilentRefreshing = false;
+      _clearResults();
+      currentActivity.value = Activity.empty();
+      update(["current_activity"]);
+    } else {
+      // 静默刷新期间保留当前内容和账单，等新数据返回后再替换。
+      _isSilentRefreshing = true;
+      _queryGeneration++;
+      pageNum.value = 0;
+      isLoading.value = false;
+      listError = null;
+      categoryError = null;
+      categoryLoading = false;
+    }
     fetchAllActivityList();
     final generation = _queryGeneration;
 
@@ -227,6 +252,12 @@ class CurrentActivityController extends GetxController {
       );
     } catch (error) {
       Log().d('获取当前账本失败: $error');
+    } finally {
+      _isSilentRefreshing = false;
+      if (requestId == _pageLoadRequestId) {
+        isPageLoading.value = false;
+        update(["current_activity"]);
+      }
     }
   }
 
@@ -255,6 +286,7 @@ class CurrentActivityController extends GetxController {
 
   void _loadMore() {
     if (displayMode.value == ExpenseDisplayMode.category ||
+        _isSilentRefreshing ||
         searchPending ||
         isLoading.value ||
         !hasNextPage.value ||
@@ -282,7 +314,7 @@ class CurrentActivityController extends GetxController {
     _refreshSubscription = eventBus.on<NeedRefreshData>().listen((data) {
       Log().d("need refresh data: $data");
       if (data.refreshCurrentActivity) {
-        initData();
+        initData(showPageLoading: false);
       }
     });
   }
@@ -324,14 +356,26 @@ class CurrentActivityController extends GetxController {
     _loadCategoryGroups();
   }
 
-  void switchActivity(Activity activity) async {
+  Future<bool> switchActivity(Activity activity) async {
     searchController.clear();
     searchKeyword = '';
     _clearResults();
     update(["current_activity"]);
-    activity.activated = true;
-    await HttpRequest.request(Method.patch, "/activity", params: activity);
-    initData();
+    try {
+      final response = await HttpRequest.request<dynamic>(
+        Method.put,
+        "/activity/current/${activity.activityId}",
+      );
+      if (response is! Map || response['code'] != 0) {
+        Log().d("切换账本失败: ${response is Map ? response['msg'] : response}");
+        return false;
+      }
+      await initData();
+      return true;
+    } catch (error) {
+      Log().d("切换账本失败: $error");
+      return false;
+    }
   }
 
   @override

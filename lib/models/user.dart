@@ -27,7 +27,6 @@ class User {
 
   String? currentActivityId;
 
-
   User(
       {required this.userId,
       required this.nickname,
@@ -44,7 +43,16 @@ class User {
       required this.avatarUrl});
 
   // JSON serialization logic
-  factory User.fromJson(Map<String, dynamic> json) => _$UserFromJson(json);
+  factory User.fromJson(Map<String, dynamic> json) {
+    final safeJson = Map<String, dynamic>.from(json);
+    safeJson['userId'] = json['userId']?.toString() ?? '';
+    safeJson['nickname'] = json['nickname']?.toString() ?? '';
+    safeJson['createTime'] = json['createTime']?.toString() ?? '';
+    safeJson['avatarUrl'] = json['avatarUrl']?.toString() ?? '';
+    final vip = json['vip'];
+    safeJson['vip'] = vip is bool ? vip : vip == 1 || vip == '1';
+    return _$UserFromJson(safeJson);
+  }
 
   Map<String, dynamic> toJson() => _$UserToJson(this);
 }

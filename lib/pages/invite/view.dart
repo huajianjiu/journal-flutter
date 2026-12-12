@@ -7,6 +7,7 @@ import 'package:journal/components/journal_button.dart';
 import 'package:journal/core/app_theme_colors.dart';
 import 'package:journal/components/journal_nav_bar.dart';
 import 'package:journal/components/journal_toast.dart';
+import 'package:journal/util/avatar_image_provider.dart';
 
 // 假设你的 Controller 和模型定义在这里
 import 'index.dart';
@@ -355,8 +356,8 @@ class InvitePage extends GetView<InviteController> {
                                 width: 1),
                           ),
                           child: ClipOval(
-                            child: Image.network(
-                              user.avatarUrl,
+                            child: Image(
+                              image: avatarImageProvider(user.avatarUrl),
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => Icon(
                                 Icons.person_rounded,
@@ -405,7 +406,7 @@ class InvitePage extends GetView<InviteController> {
                               ),
                               SizedBox(height: 4.h),
                               Text(
-                                "1970-01-01 加入",
+                                isCreator ? "账本创建者" : "已加入成员",
                                 style: TextStyle(
                                   fontSize: 12.sp,
                                   color: appColors.secondaryText,

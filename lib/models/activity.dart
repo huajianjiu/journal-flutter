@@ -67,7 +67,32 @@ class Activity {
   });
 
   // JSON serialization logic
-  factory Activity.fromJson(Map<String, dynamic> json) =>
-      _$ActivityFromJson(json);
+  factory Activity.fromJson(Map<String, dynamic> json) {
+    final safeJson = Map<String, dynamic>.from(json);
+    safeJson['userId'] = json['userId']?.toString() ?? '';
+    safeJson['creatorName'] = json['creatorName']?.toString() ?? '';
+    safeJson['activityName'] = json['activityName']?.toString() ?? '';
+    safeJson['activityId'] = json['activityId']?.toString() ?? '';
+    safeJson['createTime'] = json['createTime']?.toString() ?? '';
+    final activated = json['activated'];
+    safeJson['activated'] =
+        activated is bool ? activated : activated == 1 || activated == '1';
+    final userList = json['userList'];
+    safeJson['userList'] = userList is List
+        ? userList
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList()
+        : <Map<String, dynamic>>[];
+    final expenseList = json['expenseList'];
+    if (expenseList is List) {
+      safeJson['expenseList'] = expenseList
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    }
+    return _$ActivityFromJson(safeJson);
+  }
+
   Map<String, dynamic> toJson() => _$ActivityToJson(this);
 }

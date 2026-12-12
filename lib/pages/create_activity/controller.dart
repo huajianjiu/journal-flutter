@@ -39,6 +39,7 @@ class CreateActivityController extends GetxController {
       budgetController.text = (activity.value.budget ?? 0).toString();
     } else {
       activity.value = Activity.empty();
+      activity.value.activated = true;
       activityNameController.text = "";
       creatorController.text = "";
 
@@ -84,16 +85,26 @@ class CreateActivityController extends GetxController {
   }
 
   void createActivity(context) {
-    if (activityNameController.text.isEmpty) {
+    final activityName = activityNameController.text.trim();
+    if (activityName.isEmpty) {
       JournalToast.showError(context, "请输入名称");
       return;
     }
 
-    // 预算
-    activity.value.budget = num.tryParse(budgetController.text) ?? 0;
+    if (budgetController.text.trim().isEmpty) {
+      JournalToast.showError(context, "请输入预算金额");
+      return;
+    }
+    final budget = num.tryParse(budgetController.text.trim());
+    if (budget == null || budget <= 0) {
+      JournalToast.showError(context, "预算金额必须大于 0");
+      return;
+    }
+    activity.value.budget = budget;
 
     // 账本名称
-    activity.value.activityName = activityNameController.text;
+    activity.value.activityName = activityName;
+    activity.value.activated = true;
 
     JournalToast.showLoading(context, text: "处理中");
 
@@ -101,14 +112,32 @@ class CreateActivityController extends GetxController {
     if (activity.value.activityId == "") {
       HttpRequest.request(Method.post, "/activity",
           params: activity.value.toJson(), success: (data) {
+        JournalToast.dismiss();
+        if (data is Map) {
+          try {
+            _applyCreatedActivity(Map<String, dynamic>.from(data));
+            if (activity.value.activityId.isNotEmpty &&
+                Get.isRegistered<LayoutController>()) {
+              Get.find<LayoutController>().user.value.currentActivityId =
+                  activity.value.activityId;
+            }
+          } catch (error) {
+            Log().d("创建账本响应回填失败: $error");
+          }
+        }
         eventBus.fire(const NeedRefreshData(
             refreshChartsList: true,
             refreshActivityList: true,
             refreshCurrentActivity: true));
-        JournalToast.dismiss();
-        JournalToast.showSuccess(context, "创建成功");
-        Get.back(result: true);
+        if (context.mounted) {
+          JournalToast.showSuccess(context, "创建成功");
+          Get.back(result: true);
+        }
       }, fail: (code, msg) {
+        JournalToast.dismiss();
+        if (context.mounted) {
+          JournalToast.showError(context, msg);
+        }
         Log().d(msg.toString());
       });
     } else {
@@ -129,9 +158,17 @@ class CreateActivityController extends GetxController {
         JournalToast.showSuccess(context, "修改成功");
         Get.back(result: true);
       }, fail: (code, msg) {
+        JournalToast.dismiss();
+        if (context.mounted) {
+          JournalToast.showError(context, msg);
+        }
         Log().d(msg.toString());
       });
     }
+  }
+
+  void _applyCreatedActivity(Map<String, dynamic> data) {
+    activity.value = mergeCreatedActivityResponse(activity.value, data);
   }
 
   @override
@@ -181,4 +218,29 @@ class CreateActivityController extends GetxController {
     activity.value.budgetType = newValue;
     update(["createactivitypage"]);
   }
+}
+
+Activity mergeCreatedActivityResponse(
+    Activity current, Map<String, dynamic> data) {
+  final activityId = data['activityId'];
+  if (activityId is! String || activityId.isEmpty) return current;
+
+  current.activityId = activityId;
+  final userId = data['userId'];
+  if (userId is String && userId.isNotEmpty) {
+    current.userId = userId;
+  }
+  final remainingBudget = data['remainingBudget'];
+  if (remainingBudget is num) {
+    current.remainingBudget = remainingBudget;
+  }
+  final createTime = data['createTime'];
+  if (createTime is String) {
+    current.createTime = createTime;
+  }
+  final creatorName = data['creatorName'];
+  if (creatorName is String) {
+    current.creatorName = creatorName;
+  }
+  return current;
 }

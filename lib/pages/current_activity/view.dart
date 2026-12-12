@@ -55,6 +55,10 @@ class CurrentActivityPage extends GetView<CurrentActivityController> {
 
   // 主视图
   Widget _buildView(BuildContext context) {
+    if (controller.isPageLoading.value) {
+      return _buildPageLoading(context);
+    }
+
     Activity activity = controller.currentActivity.value;
     // 移除硬编码背景色，直接透明，由 Scaffold 控制背景
     return Container(
@@ -62,6 +66,34 @@ class CurrentActivityPage extends GetView<CurrentActivityController> {
       child: activity.activityId == ""
           ? _buildEmptyCard()
           : _buildCurrentActivityCard(activity, context),
+    );
+  }
+
+  Widget _buildPageLoading(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppThemeColors>()!;
+
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 28.w,
+            height: 28.w,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: appColors.primaryText,
+            ),
+          ),
+          SizedBox(height: 14.h),
+          Text(
+            "正在加载账本...",
+            style: TextStyle(
+              fontSize: 14.sp,
+              color: appColors.secondaryText,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -81,7 +113,7 @@ class CurrentActivityPage extends GetView<CurrentActivityController> {
       child: EasyRefresh(
         onRefresh: () async {
           ToastUtil.heavyImpact();
-          await controller.initData();
+          await controller.initData(showPageLoading: false);
         },
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 16), // 统一边距
@@ -612,7 +644,10 @@ class CurrentActivityPage extends GetView<CurrentActivityController> {
   }
 
 // 切换账本的底部弹窗
-  void _showActivitySwitchBottomSheet(BuildContext context) {
+  Future<void> _showActivitySwitchBottomSheet(BuildContext context) async {
+    await controller.fetchAllActivityList();
+    if (!context.mounted) return;
+
     final appColors = Theme.of(context).extension<AppThemeColors>()!;
 
     showModalBottomSheet(
@@ -695,9 +730,18 @@ class CurrentActivityPage extends GetView<CurrentActivityController> {
                           ? Icon(Icons.check_circle_rounded,
                               color: appColors.mainButtonBg)
                           : null,
-                      onTap: () {
-                        controller.switchActivity(activity);
-                        Navigator.pop(context);
+                      onTap: () async {
+                        final switched =
+                            await controller.switchActivity(activity);
+                        if (!context.mounted) return;
+                        if (switched) {
+                          Navigator.pop(context);
+                        } else {
+                          ToastUtil.showSnackBar(
+                            "切换失败",
+                            "无法切换到该账本，请稍后重试",
+                          );
+                        }
                       },
                     );
                   },
