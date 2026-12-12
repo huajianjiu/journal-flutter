@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 
-import 'package:dio/dio.dart' as dio;
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +15,7 @@ import 'package:journal/models/trip_item.dart';
 import 'package:journal/pages/mission_dashboard/widget/trip_edit_dialog.dart';
 import 'package:journal/request/request.dart';
 import 'package:journal/routers.dart';
+import 'package:journal/services/trip_image_recognition_client.dart';
 import 'package:journal/services/voice_service.dart'; // ⚠️ 确保你已经创建了这个文件
 import 'package:journal/util/dialog_util.dart';
 
@@ -36,6 +35,7 @@ class MissionController extends GetxController {
 
   var currentTrip = Rxn<Trip>(); // 当前选中的清单大对象
   var checklistTrips = <Trip>[].obs; // 可切换的清单列表（用于下拉）
+  var isParsingTripImage = false.obs;
   int _tripReorderRevision = 0;
   bool _tripReorderSaving = false;
   List<TripModel>? _tripConfirmedOrder;
@@ -49,6 +49,11 @@ class MissionController extends GetxController {
   var weatherTemp = "24°".obs;
   var flightStatus = "值机中".obs;
   final ImagePicker _picker = ImagePicker();
+  final TripImageRecognitionClient _tripImageRecognitionClient;
+
+  MissionController({TripImageRecognitionClient? tripImageRecognitionClient})
+      : _tripImageRecognitionClient =
+            tripImageRecognitionClient ?? TripImageRecognitionClient();
 
   // ========================================================================
   // 2. 初始化与生命周期
@@ -507,6 +512,10 @@ class MissionController extends GetxController {
 
   // 显示添加行程的底部弹窗
   void showUploadDialog(BuildContext context) {
+    if (isParsingTripImage.value) {
+      JournalToast.show(context, "正在识别行程图片，请稍候");
+      return;
+    }
     var appColors = Theme.of(context).extension<AppThemeColors>()!;
 
     Get.bottomSheet(
@@ -542,6 +551,7 @@ class MissionController extends GetxController {
               icon: Icons.photo_library_outlined,
               label: "从相册选择",
               desc: "识别截图或照片",
+              enabled: !isParsingTripImage.value,
               onTap: () {
                 Get.back();
                 _pickImage(ImageSource.gallery, context);
@@ -553,6 +563,7 @@ class MissionController extends GetxController {
               icon: Icons.camera_alt_outlined,
               label: "拍照识别",
               desc: "拍摄车票或行程单",
+              enabled: !isParsingTripImage.value,
               onTap: () {
                 Get.back();
                 _pickImage(ImageSource.camera, context);
@@ -564,10 +575,20 @@ class MissionController extends GetxController {
               icon: Icons.edit_note_outlined,
               label: "手动添加",
               desc: "手动输入行程信息",
+              enabled: !isParsingTripImage.value,
               onTap: () {
                 Get.back();
                 _showManualAddDialog(context);
               },
+            ),
+            const SizedBox(height: 12),
+            Text(
+              "图片仅用于本次行程识别，不会保存到相册或对象存储。",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                color: appColors.secondaryText,
+              ),
             ),
             const SizedBox(height: 24),
           ],
@@ -582,55 +603,59 @@ class MissionController extends GetxController {
       {required IconData icon,
       required String label,
       required String desc,
+      bool enabled = true,
       required VoidCallback onTap}) {
     var appColors = Theme.of(context).extension<AppThemeColors>()!;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: appColors.backgroundColor.withOpacity(0.5),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: appColors.secondaryText.withOpacity(0.1)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: appColors.primaryText.withOpacity(0.05),
-                shape: BoxShape.circle,
+    return Opacity(
+      opacity: enabled ? 1 : 0.55,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: appColors.backgroundColor.withOpacity(0.5),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: appColors.secondaryText.withOpacity(0.1)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: appColors.primaryText.withOpacity(0.05),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: appColors.primaryText, size: 24),
               ),
-              child: Icon(icon, color: appColors.primaryText, size: 24),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: appColors.primaryText,
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: appColors.primaryText,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    desc,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: appColors.secondaryText,
+                    const SizedBox(height: 4),
+                    Text(
+                      desc,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: appColors.secondaryText,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Icon(Icons.chevron_right, color: appColors.secondaryText),
-          ],
+              Icon(Icons.chevron_right, color: appColors.secondaryText),
+            ],
+          ),
         ),
       ),
     );
@@ -664,11 +689,18 @@ class MissionController extends GetxController {
 
   // 选图并上传 OCR
   Future<void> _pickImage(ImageSource source, BuildContext context) async {
+    if (isParsingTripImage.value) {
+      if (context.mounted) {
+        JournalToast.show(context, "正在识别行程图片，请稍候");
+      }
+      return;
+    }
     try {
       final XFile? image = await _picker.pickImage(
         source: source,
         imageQuality: 70,
         maxWidth: 1920,
+        maxHeight: 1920,
       );
       if (image != null) {
         if (context.mounted) {
@@ -683,49 +715,50 @@ class MissionController extends GetxController {
   // 上传图片进行 AI 解析
   Future<void> _uploadAndParseImage(
       File imageFile, BuildContext context) async {
-    Get.dialog(
-      const Center(child: CircularProgressIndicator()),
-      barrierDismissible: false,
-    );
+    if (isParsingTripImage.value) return;
+    isParsingTripImage.value = true;
+    update(["mission"]);
+    bool loadingVisible = false;
 
     try {
-      String fileName = imageFile.path.split('/').last;
-      var formData = dio.FormData.fromMap({
-        "file": await dio.MultipartFile.fromFile(imageFile.path,
-            filename: fileName),
-      });
-
-      await HttpRequest.request(
-        Method.post,
-        "/ai/parse",
-        params: formData,
-        success: (data) {
-          Get.back(); // 关闭 loading
-          if (data != null) {
-            try {
-              Map<String, dynamic> mapData;
-              if (data is String) {
-                mapData = jsonDecode(data);
-              } else {
-                mapData = Map<String, dynamic>.from(data as Map);
-              }
-              TripModel trip = TripModel.fromJson(mapData);
-              showConfirmDialog(trip, context);
-            } catch (e) {
-              print("解析错误: $e");
-              JournalToast.showError(context, '解析数据失败');
-            }
-          }
-        },
-        fail: (code, msg) {
-          Get.back();
-          JournalToast.showError(context, '上传失败: $msg');
-        },
+      Get.dialog(
+        const Center(child: CircularProgressIndicator()),
+        barrierDismissible: false,
       );
+      loadingVisible = true;
+
+      final trip = await _tripImageRecognitionClient.recognize(imageFile);
+      if (loadingVisible) {
+        Get.back();
+        loadingVisible = false;
+      }
+      if (context.mounted) {
+        showConfirmDialog(trip, context);
+      }
+    } on TripImageRecognitionException catch (e) {
+      if (loadingVisible) {
+        Get.back();
+        loadingVisible = false;
+      }
+      developer.log("行程图片识别失败: type=${e.type.name}");
+      if (context.mounted) {
+        JournalToast.showError(context, e.message);
+      }
     } catch (e) {
-      Get.back();
-      if (!context.mounted) return;
-      JournalToast.showError(context, '网络错误: $e');
+      if (loadingVisible) {
+        Get.back();
+        loadingVisible = false;
+      }
+      developer.log("行程图片识别异常: $e");
+      if (context.mounted) {
+        JournalToast.showError(context, "图片识别失败，请稍后重试");
+      }
+    } finally {
+      if (loadingVisible) {
+        Get.back();
+      }
+      isParsingTripImage.value = false;
+      update(["mission"]);
     }
   }
 

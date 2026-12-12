@@ -25,6 +25,7 @@ dependencies:
   get: ^4.6.6
   get_storage: ^2.1.1
   dio: ^4.0.6
+  http_parser: ^4.1.2
   shared_preferences: ^2.3.2
   # 日志
   logger: 2.1.0
