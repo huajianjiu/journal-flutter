@@ -124,10 +124,11 @@ class _LayoutPageState extends State<LayoutPage>
     super.build(context);
     LayoutController controller = Get.find<LayoutController>();
     final appColors = Theme.of(context).extension<AppThemeColors>()!;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Scaffold(
       backgroundColor: appColors.backgroundColor,
-      resizeToAvoidBottomInset: false,
+      resizeToAvoidBottomInset: true,
       body: Obx(() => PageView(
             physics: const NeverScrollableScrollPhysics(),
             controller: controller.pageController,
@@ -138,7 +139,8 @@ class _LayoutPageState extends State<LayoutPage>
                     ))
                 .toList(),
           )),
-      bottomNavigationBar: _buildBottomTabBar(context, controller),
+      bottomNavigationBar:
+          keyboardVisible ? null : _buildBottomTabBar(context, controller),
     );
   }
 
