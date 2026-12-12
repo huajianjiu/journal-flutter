@@ -95,9 +95,9 @@ class SpUtil {
         .setString(SPKey.live2dZipVersion, version);
   }
 
-  void saveTabOrder(List<String> list) {
+  Future<bool> saveTabOrder(List<String> list) {
     SharedPreferences sp = Get.find<SharedPreferences>();
-    sp.setStringList(SPKey.tabOrder, list);
+    return sp.setStringList(SPKey.tabOrder, list);
   }
 
   /// 获取tabbar顺序
@@ -107,6 +107,8 @@ class SpUtil {
   }
 
   static const String keyDisabledTabs = 'key_disabled_tabs';
+  static const String keyTabLayoutVersion = 'key_tab_layout_version';
+  static const int currentTabLayoutVersion = 2;
 
   // 保存被禁用的 Tab ID
   Future<bool> saveDisabledTabs(List<String> ids) {
@@ -120,6 +122,19 @@ class SpUtil {
     SharedPreferences sp = Get.find<SharedPreferences>();
 
     return sp.getStringList(keyDisabledTabs) ?? [];
+  }
+
+  bool hasTabConfiguration() {
+    final sp = Get.find<SharedPreferences>();
+    return sp.containsKey(SPKey.tabOrder) || sp.containsKey(keyDisabledTabs);
+  }
+
+  int getTabLayoutVersion() {
+    return Get.find<SharedPreferences>().getInt(keyTabLayoutVersion) ?? 1;
+  }
+
+  Future<bool> saveTabLayoutVersion(int version) {
+    return Get.find<SharedPreferences>().setInt(keyTabLayoutVersion, version);
   }
 
   static String? getString(String key) {

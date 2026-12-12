@@ -26,8 +26,9 @@ class _TabBarSettingPageState extends State<TabBarSettingPage> {
     _tempTabs = layoutCtrl.allTabsPool.map((tab) => tab.copy()).toList();
   }
 
-  void _onSave(AppThemeColors appColors) {
-    layoutCtrl.updateTabsOrder(_tempTabs);
+  Future<void> _onSave(AppThemeColors appColors) async {
+    await layoutCtrl.updateTabsOrder(_tempTabs);
+    if (!mounted) return;
     Get.back();
     Get.snackbar(
       "设置已生效",

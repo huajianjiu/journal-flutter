@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -24,6 +26,7 @@ import 'package:journal/services/guide_manager.dart';
 import 'package:journal/util/avatar_image_provider.dart';
 import 'package:journal/util/sp_util.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
+import 'tab_layout_policy.dart';
 
 class LayoutController extends GetxController {
   final guideTargets = GuideTargets();
@@ -256,25 +259,22 @@ class LayoutController extends GetxController {
           icon: Icons.home_outlined,
           page: CurrentActivityPage(
               activitySwitcherGuideKey: guideTargets.activitySwitcher)),
+      AppTabItem(
+          id: 'assistant',
+          label: 'AI聊天',
+          icon: Icons.chat_bubble_outline,
+          page: const ChatPage(),
+          isEnabled: true),
       // AppTabItem(
       //     id: 'folder',
       //     label: '账本列表',
       //     icon: Icons.folder_outlined,
       //     page: const ActivityListPage()),
       AppTabItem(
-          id: 'misson',
-          label: '面板',
-          icon: Icons.bookmark_outline_rounded,
-          page: const MissionPage(),
-          isEnabled: true),
-      // AppTabItem(
-      //     id: 'template_page',
-      //     label: '模板库',
-      //     icon: Icons.card_travel,
-      //     page: const TemplateListPage(),
-      //     isEnabled: true),
-      AppTabItem(
-          id: 'chat', label: '记账', icon: Icons.add, page: const ChatPage()),
+          id: 'chat',
+          label: '记账',
+          icon: Icons.add,
+          page: const SizedBox.shrink()),
       AppTabItem(
           id: 'analytics',
           label: '数据统计',
@@ -286,6 +286,12 @@ class LayoutController extends GetxController {
           label: '个人中心',
           icon: Icons.person_outline,
           page: ProfilePage()),
+      AppTabItem(
+          id: 'misson',
+          label: '面板',
+          icon: Icons.bookmark_outline_rounded,
+          page: const MissionPage(),
+          isEnabled: false),
       AppTabItem(
           id: 'activity_list',
           label: '账本列表',
@@ -323,12 +329,6 @@ class LayoutController extends GetxController {
           label: '分类管理',
           icon: Icons.category_outlined,
           routeName: Routers.ExpenseCategoryPageUrl,
-          isEnabled: false),
-      AppTabItem(
-          id: 'assistant',
-          label: 'AI聊天',
-          icon: Icons.chat_bubble_outline,
-          routeName: Routers.ChatDetailPageUrl,
           isEnabled: false),
       AppTabItem(
           id: 'ai_config',
@@ -434,17 +434,29 @@ class LayoutController extends GetxController {
     ];
 
     // 2.【新增】从本地读取“被禁用”的 Tab ID 列表
-    List<String> disabledTabIds = SpUtil().getDisabledTabs();
+    final shouldMigrateLayout = shouldMigrateTabLayout(
+      SpUtil().getTabLayoutVersion(),
+      SpUtil.currentTabLayoutVersion,
+    );
+    List<String> disabledTabIds =
+        shouldMigrateLayout ? const [] : SpUtil().getDisabledTabs();
+    final hasSavedLayout =
+        !shouldMigrateLayout && SpUtil().hasTabConfiguration();
+    final disabledTabIdSet = disabledTabIds.toSet();
 
     // 3.【新增】应用禁用状态
     for (var tab in allTabsPool) {
-      if (tab.id != 'profile' && disabledTabIds.contains(tab.id)) {
-        tab.isEnabled = false;
-      }
+      tab.isEnabled = shouldEnableTab(
+        tabId: tab.id,
+        defaultEnabled: tab.isEnabled,
+        hasSavedLayout: hasSavedLayout,
+        disabledTabIds: disabledTabIdSet,
+      );
     }
 
     // 4. 读取排序并应用 (原有的逻辑)
-    List<String> order = SpUtil().getTabOrder();
+    List<String> order =
+        shouldMigrateLayout ? const [] : SpUtil().getTabOrder();
     if (order.isNotEmpty) {
       final originalPositions = {
         for (var index = 0; index < allTabsPool.length; index++)
@@ -464,23 +476,38 @@ class LayoutController extends GetxController {
 
     // 5. 刷新生效列表
     _refreshActiveTabs();
+    if (shouldMigrateLayout) {
+      unawaited(_persistCurrentLayout());
+    }
   }
 
   // 给设置页调用的方法：更新排序和开关
-  void updateTabsOrder(List<AppTabItem> newOrder) {
+  Future<void> updateTabsOrder(List<AppTabItem> newOrder) async {
     allTabsPool = newOrder; // 更新内存中的顺序和状态(newOrder里已经包含了isEnabled的变化)
 
     _refreshActiveTabs(); // 重新计算显示列表
     update(); // 触发 UI 刷新
 
-    // 1. 保存顺序
-    SpUtil().saveTabOrder(newOrder.map((tab) => tab.id).toList());
-
-    // 2.【新增】保存禁用的 Tab 列表
-    // 筛选出所有 isEnabled 为 false 的 ID 存起来
     List<String> disabledIds =
         newOrder.where((tab) => !tab.isEnabled).map((tab) => tab.id).toList();
-    SpUtil().saveDisabledTabs(disabledIds); // 需要在 SpUtil 补这个方法
+    await Future.wait([
+      SpUtil().saveTabOrder(newOrder.map((tab) => tab.id).toList()),
+      SpUtil().saveDisabledTabs(disabledIds),
+      SpUtil().saveTabLayoutVersion(SpUtil.currentTabLayoutVersion),
+    ]);
+  }
+
+  Future<void> _persistCurrentLayout() async {
+    await Future.wait([
+      SpUtil().saveTabOrder(allTabsPool.map((tab) => tab.id).toList()),
+      SpUtil().saveDisabledTabs(
+        allTabsPool
+            .where((tab) => !tab.isEnabled)
+            .map((tab) => tab.id)
+            .toList(),
+      ),
+      SpUtil().saveTabLayoutVersion(SpUtil.currentTabLayoutVersion),
+    ]);
   }
 
   // 核心逻辑：计算当前应该显示哪些 Tab
