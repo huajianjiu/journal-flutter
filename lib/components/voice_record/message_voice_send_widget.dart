@@ -1,11 +1,17 @@
 import 'dart:async'; // 引入 Async 用于 StreamSubscription
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
+import 'package:journal/components/journal_toast.dart';
 import 'package:journal/core/log.dart';
 import 'package:journal/event_bus/event_bus.dart';
+import 'package:journal/services/qwen_asr_session_client.dart';
+import 'package:journal/services/qwen_pcm_buffer.dart';
+import 'package:journal/services/qwen_realtime_asr_client.dart';
 import 'package:lottie/lottie.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
+import 'package:record/record.dart';
 
 import '../../event_bus/voice_touch_point_change.dart';
 
@@ -17,7 +23,9 @@ class VoiceMessageSendWidget extends StatefulWidget {
   bool hasImpact = false;
 
   VoiceMessageSendWidget(this.sendVoiceMessage,
-      {this.talentMassSend = false, this.maxDuration = 4, this.minDuration = 0})
+      {this.talentMassSend = false,
+      this.maxDuration = 60,
+      this.minDuration = 0})
       : super();
 
   @override
@@ -44,7 +52,18 @@ class _VoiceMessageSendWidget extends State<VoiceMessageSendWidget>
   StreamSubscription? _eventSubscription;
 
   double bottom = 0;
-  final stt.SpeechToText _speech = stt.SpeechToText();
+  final AudioRecorder _recorder = AudioRecorder();
+  final QwenRealtimeAsrClient _asrClient = QwenRealtimeAsrClient();
+  final QwenPcmBuffer _pcmBuffer = QwenPcmBuffer();
+  StreamSubscription<Uint8List>? _audioSubscription;
+  Completer<void>? _audioStreamDone;
+  Future<void>? _asrConnectFuture;
+  Timer? _maxDurationTimer;
+  final Stopwatch _recordStopwatch = Stopwatch();
+  bool _showOverlay = false;
+  bool _finalizing = false;
+  bool _stopping = false;
+  bool _voiceErrorShown = false;
 
   @override
   void initState() {
@@ -118,29 +137,6 @@ class _VoiceMessageSendWidget extends State<VoiceMessageSendWidget>
     });
   }
 
-  void startRecongnize() async {
-    bool available = await _speech.initialize(
-      onStatus: (status) => print('onStatus: $status'),
-      onError: (error) => print('onError: $error'),
-    );
-    if (available) {
-      // ToastUtil.lightImpact();
-      _speech.listen(
-          onResult: (result) {
-            if (mounted) {
-              text.value = result.recognizedWords;
-            }
-          },
-          localeId: "zh-CN");
-    }
-  }
-
-  void stopRecongnize() {
-    Log().d("stopRecongnize");
-    _speech.stop();
-    // _speech.cancel(); // stop 停止监听，cancel 是彻底取消
-  }
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
@@ -157,20 +153,141 @@ class _VoiceMessageSendWidget extends State<VoiceMessageSendWidget>
     }
   }
 
-  _speaking() async {
+  Future<void> _speaking() async {
     debugPrint('录制--开始');
     text.value = "";
-    startRecongnize();
+    _showOverlay = true;
+    _finalizing = false;
+    _voiceErrorShown = false;
+    _pcmBuffer.reset();
+    _asrConnectFuture = null;
+    _audioStreamDone = Completer<void>();
+    _recordStopwatch
+      ..reset()
+      ..start();
+
+    try {
+      final hasPermission = await _recorder.hasPermission();
+      if (!hasPermission) {
+        throw const QwenAsrException('请允许麦克风权限后再试');
+      }
+      _asrConnectFuture = _asrClient.connect(
+        onPreview: (preview) {
+          if (mounted && preview.isNotEmpty) text.value = preview;
+        },
+        onError: (error) => _showVoiceError(error.message),
+      );
+      final stream = await _recorder.startStream(const RecordConfig(
+        encoder: AudioEncoder.pcm16bits,
+        sampleRate: 16000,
+        numChannels: 1,
+        autoGain: true,
+        echoCancel: true,
+        noiseSuppress: true,
+      ));
+      _audioSubscription = stream.listen(
+        (chunk) {
+          _pcmBuffer.add(chunk, _asrClient.appendPcm);
+        },
+        onError: (Object error) {
+          Log().d("录音数据流失败: $error");
+          _showVoiceError("录音失败，请重试");
+          _completeAudioStream();
+        },
+        onDone: _completeAudioStream,
+        cancelOnError: false,
+      );
+      _maxDurationTimer = Timer(
+        Duration(seconds: widget.maxDuration),
+        () => eventBus.fire(VoiceTouchPointChange(
+          null,
+          VoiceMessageSendWidgetStatus.end,
+        )),
+      );
+      await _asrConnectFuture;
+      _pcmBuffer.markReady(_asrClient.appendPcm);
+    } catch (error) {
+      Log().d("启动实时语音识别失败: $error");
+      _completeAudioStream();
+      if (mounted) {
+        setState(() => _showOverlay = false);
+      }
+      _showVoiceError(
+        error is QwenAsrException ? error.message : '语音识别启动失败，请重试',
+      );
+    }
   }
 
-  // 手松开 或者15s到了
-  _stopRecordAudio(bool cancel) {
+  // 手松开或到达最大录音时长
+  Future<void> _stopRecordAudio(bool cancel) async {
+    if (_stopping) return;
+    _stopping = true;
     debugPrint('录音--结束, 是否取消: $cancel');
-    stopRecongnize();
-    // 只有在 mounted 时才回调，防止组件销毁后调用
+    _maxDurationTimer?.cancel();
+    _recordStopwatch.stop();
+    final durationSeconds = _recordStopwatch.elapsed.inSeconds.clamp(1, 60);
     if (mounted) {
-      widget.sendVoiceMessage(cancel, text.value, 1);
+      setState(() => _finalizing = !cancel);
     }
+    try {
+      if (cancel) {
+        await _recorder.cancel();
+        await _asrClient.cancel();
+      } else {
+        await _recorder.stop();
+        try {
+          await _audioStreamDone?.future.timeout(
+            const Duration(milliseconds: 800),
+          );
+        } on TimeoutException {
+          Log().d("等待录音流关闭超时");
+        }
+        final connectFuture = _asrConnectFuture;
+        if (connectFuture == null) {
+          throw const QwenAsrException('语音会话尚未建立，请重试');
+        }
+        await connectFuture.timeout(const Duration(seconds: 10));
+        _pcmBuffer.markReady(_asrClient.appendPcm);
+        final transcript = await _asrClient.finish();
+        if (mounted) {
+          widget.sendVoiceMessage(false, transcript, durationSeconds);
+        }
+      }
+    } on QwenAsrException catch (error) {
+      _showVoiceError(error.message);
+      if (!cancel && mounted) {
+        widget.sendVoiceMessage(true, '', durationSeconds);
+      }
+    } catch (error) {
+      Log().d("停止实时语音识别失败: $error");
+      _showVoiceError("语音识别失败，请重试");
+    } finally {
+      await _audioSubscription?.cancel();
+      _audioSubscription = null;
+      _pcmBuffer.reset();
+      _asrConnectFuture = null;
+      await _asrClient.cancel();
+      if (mounted) {
+        setState(() {
+          _showOverlay = false;
+          _finalizing = false;
+        });
+      }
+      _stopping = false;
+    }
+  }
+
+  void _completeAudioStream() {
+    final completer = _audioStreamDone;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  void _showVoiceError(String message) {
+    if (!mounted || _voiceErrorShown) return;
+    _voiceErrorShown = true;
+    JournalToast.showError(context, message);
   }
 
   @override
@@ -179,19 +296,23 @@ class _VoiceMessageSendWidget extends State<VoiceMessageSendWidget>
     WidgetsBinding.instance.removeObserver(this);
     _eventSubscription?.cancel(); // 销毁 EventBus 监听
     controller.dispose(); // 销毁动画控制器
-    _speech.cancel(); // 销毁语音服务
+    _maxDurationTimer?.cancel();
+    _audioSubscription?.cancel();
+    _recorder.dispose();
+    _asrClient.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     // 如果状态是结束，直接返回空容器（隐藏）
-    if (_status == VoiceMessageSendWidgetStatus.end) {
+    if (!_showOverlay) {
       return Container();
     }
 
     // 纯 UI 渲染，不含逻辑副作用
-    String title = cancelHighlight ? '松开取消发送' : '松开发送';
+    String title =
+        _finalizing ? '正在识别...' : (cancelHighlight ? '松开取消发送' : '松开发送');
 
     return Container(
       width: 385.w,

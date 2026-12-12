@@ -135,10 +135,14 @@ class SelfGrowingTree extends StatefulWidget {
 }
 
 class _SelfGrowingTreeState extends State<SelfGrowingTree> {
-  StateMachineController? _controller;
-  SMIInput<double>? _progressInput;
+  late final FileLoader _fileLoader = FileLoader.fromAsset(
+    'assets/rive/tree-2.riv',
+    riveFactory: Factory.rive,
+  );
+  NumberInput? _progressInput;
   Timer? _timer;
   late Random _random;
+  bool _riveInitialized = false;
 
   // 新增：这棵树专属的基础生长倍率 (相当于它的基因)
   late double _baseGrowthSpeed;
@@ -157,30 +161,24 @@ class _SelfGrowingTreeState extends State<SelfGrowingTree> {
   @override
   void dispose() {
     _timer?.cancel();
-    _controller?.dispose();
+    _progressInput?.dispose();
+    _fileLoader.dispose();
     super.dispose();
   }
 
-  void _onRiveInit(Artboard artboard) {
+  void _onRiveLoaded(RiveLoaded state) {
+    if (_riveInitialized) return;
+    _riveInitialized = true;
     // 随机延迟启动，错开每棵树的“生日”
     int delay = _random.nextInt(30000);
 
     Future.delayed(Duration(milliseconds: delay), () {
       if (!mounted) return;
 
-      final controller =
-          StateMachineController.fromArtboard(artboard, 'State Machine 1');
-
-      if (controller != null) {
-        artboard.addController(controller);
-        _controller = controller;
-        _progressInput = controller.findInput<double>('input');
-
-        // 初始高度随机
-        _progressInput?.value = _random.nextDouble() * 60;
-
-        _startGrowthLoop();
-      }
+      // ignore: deprecated_member_use
+      _progressInput = state.controller.stateMachine.number('input');
+      _progressInput?.value = _random.nextDouble() * 60;
+      _startGrowthLoop();
     });
   }
 
@@ -213,10 +211,20 @@ class _SelfGrowingTreeState extends State<SelfGrowingTree> {
 
   @override
   Widget build(BuildContext context) {
-    return RiveAnimation.asset(
-      'assets/rive/tree-2.riv',
-      fit: BoxFit.contain,
-      onInit: _onRiveInit,
+    return RiveWidgetBuilder(
+      fileLoader: _fileLoader,
+      stateMachineSelector: StateMachineSelector.byName('State Machine 1'),
+      onLoaded: _onRiveLoaded,
+      builder: (context, state) => switch (state) {
+        RiveLoaded() => RiveWidget(
+            controller: state.controller,
+            fit: Fit.contain,
+          ),
+        RiveFailed() => const Center(
+            child: Icon(Icons.error_outline),
+          ),
+        RiveLoading() => const SizedBox.shrink(),
+      },
     );
   }
 }

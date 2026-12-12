@@ -104,8 +104,6 @@
 	<string>Please allow the APP to save photos to the album</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>用于选择车票、机票或行程单截图，并识别其中的行程信息。</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>用于语音识别</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>IntentIntent</string>
