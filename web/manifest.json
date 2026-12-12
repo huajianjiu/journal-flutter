@@ -1,11 +1,11 @@
 {
-    "name": "journal",
-    "short_name": "journal",
+    "name": "智迹 Traze",
+    "short_name": "智迹",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#2A3238",
+    "theme_color": "#2A3238",
+    "description": "智迹（Traze）跨端 AI 智能记账应用。",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

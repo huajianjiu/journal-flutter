@@ -30,7 +30,7 @@ class JournalBackup {
       throw const FormatException('文件不是有效的 JSON');
     }
     if (decoded is! Map<String, dynamic> || decoded['format'] != format) {
-      throw const FormatException('这不是好享记账备份文件');
+      throw const FormatException('这不是智迹备份文件');
     }
     if (decoded['version'] != version) {
       throw FormatException('不支持的备份版本：${decoded['version']}');

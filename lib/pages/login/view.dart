@@ -57,7 +57,7 @@ class LoginPage extends StatelessWidget {
   // --- 顶部文字 ---
   Widget _buildWelcomeText(AppThemeColors appColors) {
     return Text(
-      "欢迎登陆 好享记账",
+      "欢迎登陆 智迹",
       style: TextStyle(
         fontWeight: FontWeight.w500,
         fontSize: 28.sp,

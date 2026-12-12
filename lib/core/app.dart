@@ -65,7 +65,7 @@ Widget _myApp() {
         builder: (themeController) {
           return GetMaterialApp(
             debugShowCheckedModeBanner: false,
-            title: "好享记账",
+            title: "智迹",
 
             // --- 国际化配置 ---
             translations: AppTranslations(),

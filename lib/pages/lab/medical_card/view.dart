@@ -292,7 +292,7 @@ class _MedicalPrinterCardState extends State<MedicalPrinterCard>
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text("好享记账打印机",
+                      const Text("智迹打印机",
                           style: TextStyle(
                               fontFamily: "SmileySans",
                               color: Colors.white,

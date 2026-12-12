@@ -493,7 +493,7 @@ class ProfileController extends GetxController {
 
               // 2. 标题与文案
               Text(
-                "喜欢 好享记账 吗？",
+                "喜欢 智迹 吗？",
                 style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,

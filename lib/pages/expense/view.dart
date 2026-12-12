@@ -215,7 +215,7 @@ class ExpenseItemPage extends GetView<ExpensePageController> {
                           color: appColors.primaryText),
                       decoration: InputDecoration(
                         border: InputBorder.none,
-                        hintText: "例如：好享记账会员",
+                        hintText: "例如：智迹会员",
                         hintStyle: TextStyle(
                             color: appColors.secondaryText.withOpacity(0.5),
                             fontSize: 16.sp),

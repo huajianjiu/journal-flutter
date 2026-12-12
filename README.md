@@ -1,6 +1,6 @@
-# 📖 好享记账 (Haoxiang Bookkeeping)
+# 📖 智迹 (Traze)
 
-`好享记账` 是一款基于 Flutter 开发的跨端 AI 智能记账 APP。项目致力于提供智能化、便捷化的财务管理体验，整体功能完整，且**前端与后端代码已全面开源**。
+`智迹`（英文名：Traze）是一款基于 Flutter 开发的跨端 AI 智能记账 APP。项目致力于提供智能化、便捷化的财务管理体验，整体功能完整，且**前端与后端代码已全面开源**。
 
 ## ✨ 核心功能
 
@@ -25,7 +25,7 @@
 * 后端仓库：[suyu610/journal-server](https://github.com/suyu610/journal-server)
 
 **📺 视频演示**
-* [Bilibili：好享记账项目介绍与功能演示](https://www.bilibili.com/video/BV1WbGBzcEec)
+* [Bilibili：智迹项目介绍与功能演示](https://www.bilibili.com/video/BV1WbGBzcEec)
 
 ## 📱 项目截图
 
@@ -37,4 +37,4 @@
 
 如有任何疑问、合作意向或技术交流，欢迎与我联系：
 * **邮箱**：[uuorb@foxmail.com](mailto:uuorb@foxmail.com)
-* *(添加或发邮件时请备注：**好享记账**)*
+* *(添加或发邮件时请备注：**智迹**)*

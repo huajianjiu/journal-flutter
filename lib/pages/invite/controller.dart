@@ -62,7 +62,7 @@ class InviteController extends GetxController {
   void copyInviteCode(BuildContext context) {
     // copy
     Clipboard.setData(ClipboardData(
-        text: "快来和我一起用【好享记账】吧，我的邀请码是：${activity.value.activityId}"));
+        text: "快来和我一起用【智迹】吧，我的邀请码是：${activity.value.activityId}"));
 
     JournalToast.show(context, "复制成功");
   }
