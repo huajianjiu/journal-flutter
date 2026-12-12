@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter_markdown_plus_latex/flutter_markdown_plus_latex.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:journal/core/app_theme_colors.dart';
+import 'package:markdown/markdown.dart' as md;
 import '../controller.dart';
 
 class AiAnalysisCard extends GetView<ChartsController> {
@@ -49,12 +52,35 @@ class AiAnalysisCard extends GetView<ChartsController> {
                 ],
               ),
               SizedBox(height: 12.h),
-              Text(
-                controller.judgeString.value,
-                style: TextStyle(
-                  fontSize: 14.sp,
-                  color: appColors.primaryText.withOpacity(0.8), // 稍淡一点的正文
-                  height: 1.6,
+              MarkdownBody(
+                data: controller.judgeString.value,
+                selectable: true,
+                builders: buildAiMarkdownBuilders(
+                  TextStyle(
+                    fontSize: 14.sp,
+                    color: appColors.primaryText,
+                  ),
+                ),
+                extensionSet: aiMarkdownExtensionSet(),
+                styleSheet: MarkdownStyleSheet.fromTheme(
+                  Theme.of(context),
+                ).copyWith(
+                  p: TextStyle(
+                    fontSize: 14.sp,
+                    color: appColors.primaryText.withOpacity(0.8),
+                    height: 1.6,
+                  ),
+                  strong: TextStyle(
+                    fontSize: 14.sp,
+                    color: appColors.primaryText,
+                    fontWeight: FontWeight.w700,
+                    height: 1.6,
+                  ),
+                  listBullet: TextStyle(
+                    fontSize: 14.sp,
+                    color: appColors.primaryText.withOpacity(0.8),
+                    height: 1.6,
+                  ),
                 ),
               ),
             ],
@@ -90,4 +116,28 @@ class AiAnalysisCard extends GetView<ChartsController> {
       return const SizedBox();
     });
   }
+}
+
+md.ExtensionSet aiMarkdownExtensionSet() {
+  return md.ExtensionSet(
+    [
+      ...md.ExtensionSet.gitHubFlavored.blockSyntaxes,
+      LatexBlockSyntax(),
+    ],
+    [
+      ...md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
+      LatexInlineSyntax(),
+    ],
+  );
+}
+
+Map<String, MarkdownElementBuilder> buildAiMarkdownBuilders(
+  TextStyle textStyle,
+) {
+  return {
+    'latex': LatexElementBuilder(
+      textStyle: textStyle,
+      textScaleFactor: 1,
+    ),
+  };
 }

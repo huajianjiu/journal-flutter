@@ -555,6 +555,30 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_markdown_plus:
+    dependency: "direct main"
+    description:
+      name: flutter_markdown_plus
+      sha256: "9c5b93d76d087b8f5f56313517d35d9e5e4b77ef6ea15201787f93ef39e45fcb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.1.0"
+  flutter_markdown_plus_latex:
+    dependency: "direct main"
+    description:
+      name: flutter_markdown_plus_latex
+      sha256: aae8ad6c9df096cfb0ae4f9f6c686a59d918a6a5cf68edf949aa9919e1ec2b2d
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.1.0"
+  flutter_math_fork:
+    dependency: "direct dev"
+    description:
+      name: flutter_math_fork
+      sha256: "6d5f2f1aa57ae539ffb0a04bb39d2da67af74601d685a161aff7ce5bda5fa407"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.7.4"
   flutter_parsed_text:
     dependency: transitive
     description:
@@ -997,6 +1021,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.6.0"
+  markdown:
+    dependency: "direct main"
+    description:
+      name: markdown
+      sha256: da4d5fb01371422ff394014df98687f37f6c1378ee7bbee858050bd3edb222f5
+      url: "https://pub.dev"
+    source: hosted
+    version: "7.4.0"
   matcher:
     dependency: transitive
     description:

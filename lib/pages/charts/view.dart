@@ -32,26 +32,28 @@ class ChartsPage extends GetView<ChartsController> {
             controller: controller,
             actionKey: actionKey,
           ),
-          body: EasyRefresh(
-            controller: controller.refreshController,
-            header: const ClassicHeader(
-              position: IndicatorPosition.locator,
-              dragText: '下拉刷新',
-              armedText: '释放立即刷新',
-              readyText: '正在刷新...',
-              processingText: '正在刷新...',
-              processedText: '刷新完成',
-              messageText: '上次更新于 %T',
-              safeArea: false, // 通常设为 false，防止刘海屏留白过多
-            ),
-            onRefresh: () async {
-              ToastUtil.heavyImpact();
-              await controller.initData();
-            },
-            child: _shouldShowEmptyState()
-                ? _buildEmptyState(context)
-                : _buildMainContent(context),
-          ),
+          body: controller.isPageLoading.value
+              ? _buildPageLoading(context)
+              : EasyRefresh(
+                  controller: controller.refreshController,
+                  header: const ClassicHeader(
+                    position: IndicatorPosition.locator,
+                    dragText: '下拉刷新',
+                    armedText: '释放立即刷新',
+                    readyText: '正在刷新...',
+                    processingText: '正在刷新...',
+                    processedText: '刷新完成',
+                    messageText: '上次更新于 %T',
+                    safeArea: false, // 通常设为 false，防止刘海屏留白过多
+                  ),
+                  onRefresh: () async {
+                    ToastUtil.heavyImpact();
+                    await controller.initData(showPageLoading: false);
+                  },
+                  child: _shouldShowEmptyState()
+                      ? _buildEmptyState(context)
+                      : _buildMainContent(context),
+                ),
         );
       },
     );
@@ -129,6 +131,34 @@ class ChartsPage extends GetView<ChartsController> {
           ),
         )
       ],
+    );
+  }
+
+  Widget _buildPageLoading(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppThemeColors>()!;
+
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 28.w,
+            height: 28.w,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: appColors.primaryText,
+            ),
+          ),
+          SizedBox(height: 14.h),
+          Text(
+            "正在加载统计数据...",
+            style: TextStyle(
+              fontSize: 14.sp,
+              color: appColors.secondaryText,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
