@@ -20,17 +20,20 @@ class ChecklistTemplate {
   });
 
   factory ChecklistTemplate.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['itemList'];
     return ChecklistTemplate(
-      id: json['id'],
-      userId: json['userId'],
-      name: json['name'],
-      description: json['description'],
-      category: json['category'],
-      createTime: json['createTime'],
-      itemCount: json['itemCount'] ?? 0,
-      itemList: json['itemList'] != null
-          ? (json['itemList'] as List)
-              .map((i) => TemplateItem.fromJson(i))
+      id: json['id'] is num ? (json['id'] as num).toInt() : null,
+      userId: json['userId']?.toString(),
+      name: json['name']?.toString(),
+      description: json['description']?.toString(),
+      category: json['category']?.toString(),
+      createTime: json['createTime']?.toString(),
+      itemCount:
+          json['itemCount'] is num ? (json['itemCount'] as num).toInt() : 0,
+      itemList: rawItems is List
+          ? rawItems
+              .whereType<Map>()
+              .map((i) => TemplateItem.fromJson(Map<String, dynamic>.from(i)))
               .toList()
           : [],
     );
@@ -47,6 +50,23 @@ class ChecklistTemplate {
       'itemCount': itemCount,
       'itemList': itemList?.map((i) => i.toJson()).toList(),
     };
+  }
+
+  ChecklistTemplate deepCopy({int? id, String? name}) {
+    final copiedItems = itemList
+            ?.map((item) => item.deepCopy(templateId: id ?? this.id))
+            .toList() ??
+        [];
+    return ChecklistTemplate(
+      id: id ?? this.id,
+      userId: userId,
+      name: name ?? this.name,
+      description: description,
+      category: category,
+      createTime: createTime,
+      itemCount: copiedItems.length,
+      itemList: copiedItems,
+    );
   }
 }
 
@@ -73,14 +93,16 @@ class TemplateItem {
 
   factory TemplateItem.fromJson(Map<String, dynamic> json) {
     return TemplateItem(
-      id: json['id'],
-      templateId: json['templateId'],
-      itemId: json['itemId'],
-      quantity: json['quantity'],
-      category: json['category'],
-      itemName: json['itemName'],
-      userId: json['userId'],
-      img: json['img'],
+      id: json['id'] is num ? (json['id'] as num).toInt() : 0,
+      templateId: json['templateId'] is num
+          ? (json['templateId'] as num).toInt()
+          : null,
+      itemId: json['itemId'] is num ? (json['itemId'] as num).toInt() : null,
+      quantity: json['quantity'] is num ? (json['quantity'] as num).toInt() : 1,
+      category: json['category']?.toString(),
+      itemName: json['itemName']?.toString(),
+      userId: json['userId']?.toString(),
+      img: json['img']?.toString(),
     );
   }
 
@@ -95,6 +117,19 @@ class TemplateItem {
       'userId': userId,
       'img': img,
     };
+  }
+
+  TemplateItem deepCopy({int? templateId}) {
+    return TemplateItem(
+      id: id,
+      templateId: templateId ?? this.templateId,
+      itemId: itemId,
+      quantity: quantity,
+      category: category,
+      itemName: itemName,
+      userId: userId,
+      img: img,
+    );
   }
 
   @override

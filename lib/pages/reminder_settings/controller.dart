@@ -55,7 +55,6 @@ class ReminderSettingsController extends GetxController {
       onConfirm: () {
         service.removeReminderTime(time);
         JournalToast.show(context, '已删除提醒');
-        Get.back();
       },
     );
   }

@@ -4,7 +4,6 @@ import 'package:get/get.dart';
 import 'package:journal/models/checklist_template_model.dart';
 import 'package:journal/models/item_library_model.dart'; // 需要引入物品库模型
 import 'package:journal/pages/mission_dashboard/util/task_icon_mapper.dart';
-import 'package:journal/request/request.dart';
 import 'package:journal/util/dialog_util.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:journal/components/journal_nav_bar.dart';
@@ -557,15 +556,7 @@ class TemplateListPage extends GetView<TemplateListController> {
                 title: "给你的行程取个名吧",
                 content: "【${template.name}】模板",
                 onConfirmWithInput: (v) {
-                  HttpRequest.request(
-                      Method.post, "/checklist/trip/instantiate",
-                      params: {
-                        "sourceTemplateId": template.id,
-                        "name": v,
-                        "itemList": template.itemList,
-                      }).then((res) {
-                    Get.back();
-                  });
+                  controller.instantiateTemplate(template.id!, v, context);
                 },
               );
             }),
@@ -584,7 +575,6 @@ class TemplateListPage extends GetView<TemplateListController> {
                 onConfirm: () {
                   controller.copyTemplate(
                       template.id!, "${template.name} 的副本", context);
-                  Get.back();
                 },
               );
             }),
@@ -597,7 +587,6 @@ class TemplateListPage extends GetView<TemplateListController> {
                 content: "删除后不可恢复，确定要删除【${template.name}】吗？",
                 onConfirm: () {
                   controller.deleteTemplate(template.id!, context);
-                  Get.back();
                 },
               );
             }),
@@ -644,29 +633,36 @@ class TemplateListPage extends GetView<TemplateListController> {
                   Text(isAdd ? "新建模版" : "编辑模版信息",
                       style: const TextStyle(
                           fontSize: 18, fontWeight: FontWeight.bold)),
-                  TextButton(
-                    onPressed: () {
-                      if (isAdd) {
-                        controller.addTemplate(
-                            nameController.text,
-                            descController.text,
-                            categoryController.text,
-                            context);
-                      } else {
-                        template!.name = nameController.text;
-                        template.description = descController.text;
-                        template.category = categoryController.text;
-                        controller.updateTemplate(template, context);
-                        Get.back();
-                      }
-                    },
-                    style: TextButton.styleFrom(
-                        backgroundColor: appColors.brandColor,
-                        foregroundColor: appColors.cardBackground,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 6)),
-                    child: Text(isAdd ? "创建" : "保存"),
-                  )
+                  Obx(() => TextButton(
+                        onPressed: controller.isSubmitting.value
+                            ? null
+                            : () async {
+                                if (isAdd) {
+                                  controller.addTemplate(
+                                      nameController.text,
+                                      descController.text,
+                                      categoryController.text,
+                                      context);
+                                } else {
+                                  final updated = template!.deepCopy(
+                                    name: nameController.text.trim(),
+                                  )
+                                    ..description = descController.text.trim()
+                                    ..category = categoryController.text.trim();
+                                  final saved = await controller.updateTemplate(
+                                      updated, context);
+                                  if (saved && context.mounted) Get.back();
+                                }
+                              },
+                        style: TextButton.styleFrom(
+                            backgroundColor: appColors.brandColor,
+                            foregroundColor: appColors.cardBackground,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 6)),
+                        child: Text(controller.isSubmitting.value
+                            ? "处理中..."
+                            : (isAdd ? "创建" : "保存")),
+                      ))
                 ],
               ),
               const SizedBox(height: 20),
@@ -677,6 +673,41 @@ class TemplateListPage extends GetView<TemplateListController> {
               const SizedBox(height: 16),
               _buildInputArea("使用场景描述", descController, "简单描述该清单适用的情况",
                   RemixIcons.file_list_3_line, appColors),
+              const SizedBox(height: 16),
+              _buildInputArea("模板分类", categoryController, "例如：旅行、出差、户外",
+                  RemixIcons.price_tag_3_line, appColors),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: controller.categories.map((category) {
+                  return GestureDetector(
+                    onTap: () {
+                      categoryController.text = category;
+                      categoryController.selection = TextSelection.fromPosition(
+                        TextPosition(offset: categoryController.text.length),
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: appColors.cardBackground,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                            color: appColors.secondaryText.withOpacity(0.2)),
+                      ),
+                      child: Text(
+                        category,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: appColors.secondaryText,
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
               SizedBox(height: MediaQuery.of(context).viewInsets.bottom + 20),
             ],
           ),

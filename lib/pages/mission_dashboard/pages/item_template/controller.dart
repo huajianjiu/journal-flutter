@@ -1,26 +1,27 @@
+import 'dart:developer' as developer;
+
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:journal/components/journal_toast.dart';
-import 'package:journal/core/log.dart';
-import 'package:journal/request/request.dart';
 import 'package:journal/models/checklist_template_model.dart';
-// 👇 确保导入了你物品库的模型，用于选择物品
 import 'package:journal/models/item_library_model.dart';
+import 'package:journal/pages/mission_dashboard/controller.dart';
+import 'package:journal/services/checklist_api_client.dart';
 
 class TemplateListController extends GetxController {
+  final ChecklistApiClient _checklistApiClient;
+
+  TemplateListController({ChecklistApiClient? checklistApiClient})
+      : _checklistApiClient = checklistApiClient ?? ChecklistApiClient();
+
   final RxString searchQuery = "".obs;
   final TextEditingController searchController = TextEditingController();
-
-  void clearSearch() {
-    searchController.clear();
-    searchQuery.value = "";
-  }
-
   final RxList<ChecklistTemplate> allTemplates = <ChecklistTemplate>[].obs;
   final RxString selectedCategory = "全部".obs;
   final RxBool isLoading = false.obs;
-
+  final RxBool isSubmitting = false.obs;
+  final RxSet<int> deletingIds = <int>{}.obs;
   final RxList<String> categories = ["旅行", "出差", "户外", "日常", "其它"].obs;
 
   EasyRefreshController easyRefreshController = EasyRefreshController();
@@ -32,27 +33,22 @@ class TemplateListController extends GetxController {
     fetchTemplates();
   }
 
-  // --- 1. 获取模版列表 (包含模版内的 itemList) ---
+  void clearSearch() {
+    searchController.clear();
+    searchQuery.value = "";
+  }
+
   Future<void> fetchTemplates() async {
     isLoading.value = true;
     try {
-      var data =
-          await HttpRequest.request(Method.get, "/checklist/template/list");
-      if (data['data'] != null) {
-        final list = List<ChecklistTemplate>.from((data['data'] as List)
-            .map((item) => ChecklistTemplate.fromJson(item)));
-        allTemplates.value = list;
-
-        final Set<String> mergedCategories = {"旅行", "出差", "户外", "日常", "其它"};
-        for (var item in list) {
-          if (item.category != null && item.category!.isNotEmpty) {
-            mergedCategories.add(item.category!);
-          }
-        }
-        categories.assignAll(mergedCategories.toList());
-      }
+      final templates = await _checklistApiClient.listTemplates();
+      allTemplates.assignAll(templates);
+      _mergeCategories(templates);
+      update(["template_list"]);
+    } on ChecklistApiException catch (e) {
+      developer.log("获取模版失败: ${e.message}");
     } catch (e) {
-      Log().d("获取模版失败: $e");
+      developer.log("获取模版异常: $e");
     } finally {
       isLoading.value = false;
     }
@@ -75,212 +71,239 @@ class TemplateListController extends GetxController {
     return list;
   }
 
-  // --- 2. 模版的 CRUD 基础操作 ---
-  Future<void> addTemplate(String name, String description, String category,
+  Future<bool> addTemplate(String name, String description, String category,
       BuildContext context) async {
-    if (name.isEmpty) return;
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty) {
+      JournalToast.showError(context, "请输入模版名称");
+      return false;
+    }
+    if (isSubmitting.value) return false;
+    isSubmitting.value = true;
     try {
       JournalToast.showLoading(context, text: "创建中...");
-      await HttpRequest.request(
-        Method.post,
-        params: {
-          "name": name,
-          "description": description,
-          "category": category
-        },
-        "/checklist/template/create",
-        success: (_) {
-          JournalToast.dismiss();
-          Get.back();
-          fetchTemplates();
-        },
+      final created = await _checklistApiClient.createTemplate(
+        ChecklistTemplate(
+          name: normalizedName,
+          description: description.trim(),
+          category: category.trim().isEmpty ? "其它" : category.trim(),
+          itemList: [],
+        ),
       );
-    } catch (e) {
-      JournalToast.dismiss();
-    }
-  }
-
-  Future<void> updateTemplate(ChecklistTemplate template, BuildContext context,
-      {bool showToast = true}) async {
-    try {
-      if (showToast) JournalToast.showLoading(context, text: "保存中...");
-
-      template.itemCount = template.itemList?.length ?? 0;
-
-      await HttpRequest.request(
-        Method.post,
-        "/checklist/template/update",
-        params: template.toJson(),
-        success: (_) {
-          JournalToast.dismiss();
-          int index = allTemplates.indexWhere((e) => e.id == template.id);
-          if (index != -1) {
-            allTemplates[index] = template;
-            allTemplates.refresh(); // 刷新 UI，展示最新的物品列表
-          }
-          if (showToast) JournalToast.showSuccess(context, "已更新");
-        },
-      );
-    } catch (e) {
+      allTemplates.add(created);
+      _mergeCategories(allTemplates);
+      update(["template_list"]);
       JournalToast.dismiss();
       if (context.mounted) {
-        JournalToast.showError(context, "更新失败");
+        Get.back();
+        JournalToast.showSuccess(context, "模版已创建");
       }
+      return true;
+    } on ChecklistApiException catch (e) {
+      JournalToast.dismiss();
+      if (context.mounted) JournalToast.showError(context, e.message);
+      return false;
+    } finally {
+      isSubmitting.value = false;
     }
   }
 
-  Future<void> deleteTemplate(int id, BuildContext context) async {
+  Future<bool> updateTemplate(ChecklistTemplate template, BuildContext? context,
+      {bool showToast = true}) async {
+    if (isSubmitting.value || template.id == null) return false;
+    isSubmitting.value = true;
+    try {
+      if (showToast && context != null && context.mounted) {
+        JournalToast.showLoading(context, text: "保存中...");
+      }
+      final updated = await _checklistApiClient.updateTemplate(template);
+      final index = allTemplates.indexWhere((e) => e.id == updated.id);
+      if (index != -1) {
+        allTemplates[index] = updated;
+      } else {
+        allTemplates.add(updated);
+      }
+      _mergeCategories(allTemplates);
+      update(["template_list"]);
+      JournalToast.dismiss();
+      if (showToast && context != null && context.mounted) {
+        JournalToast.showSuccess(context, "模版已更新");
+      }
+      return true;
+    } on ChecklistApiException catch (e) {
+      JournalToast.dismiss();
+      if (context != null && context.mounted) {
+        JournalToast.showError(context, e.message);
+      }
+      return false;
+    } catch (e) {
+      JournalToast.dismiss();
+      if (context != null && context.mounted) {
+        JournalToast.showError(context, "更新失败，请稍后重试");
+      }
+      return false;
+    } finally {
+      isSubmitting.value = false;
+    }
+  }
+
+  Future<bool> deleteTemplate(int id, BuildContext context) async {
+    if (deletingIds.contains(id)) return false;
+    deletingIds.add(id);
     try {
       JournalToast.showLoading(context, text: "删除中...");
-      await HttpRequest.request(
-        Method.post,
-        "/checklist/template/delete/$id",
-        success: (_) {
-          JournalToast.dismiss();
-          allTemplates.removeWhere((item) => item.id == id);
-        },
-      );
-    } catch (e) {
+      await _checklistApiClient.deleteTemplate(id);
+      allTemplates.removeWhere((item) => item.id == id);
       JournalToast.dismiss();
+      if (context.mounted) JournalToast.showSuccess(context, "模版已删除");
+      return true;
+    } on ChecklistApiException catch (e) {
+      JournalToast.dismiss();
+      if (context.mounted) JournalToast.showError(context, e.message);
+      return false;
+    } finally {
+      deletingIds.remove(id);
     }
   }
 
-  Future<void> copyTemplate(
+  Future<bool> copyTemplate(
       int id, String newName, BuildContext context) async {
+    if (isSubmitting.value) return false;
+    final normalizedName = newName.trim();
+    if (normalizedName.isEmpty) {
+      JournalToast.showError(context, "请输入副本名称");
+      return false;
+    }
+    isSubmitting.value = true;
     try {
       JournalToast.showLoading(context, text: "复制中...");
-      await HttpRequest.request(
-        Method.post,
-        "/checklist/template/copy/$id",
-        params: {"newTemplateName": newName},
-        success: (_) {
-          JournalToast.dismiss();
-          fetchTemplates();
-        },
-      );
-    } catch (e) {
+      final created =
+          await _checklistApiClient.copyTemplate(id, normalizedName);
+      allTemplates.add(created);
+      _mergeCategories(allTemplates);
       JournalToast.dismiss();
+      if (context.mounted) JournalToast.showSuccess(context, "副本已创建");
+      return true;
+    } on ChecklistApiException catch (e) {
+      JournalToast.dismiss();
+      if (context.mounted) JournalToast.showError(context, e.message);
+      return false;
+    } finally {
+      isSubmitting.value = false;
     }
   }
 
-  // ==========================================
-  // 👇 核心新增：模版内“物品”的操作逻辑
-  // ==========================================
-
-  // 获取用户完整的物品库 (用于弹窗勾选)
   Future<List<ItemLibrary>> fetchAllLibraryItems() async {
     try {
-      var data =
-          await HttpRequest.request(Method.get, "/checklist/item/list/all");
-      if (data['data'] != null) {
-        return List<ItemLibrary>.from(
-            (data['data'] as List).map((item) => ItemLibrary.fromJson(item)));
-      }
-    } catch (e) {
-      Log().d("获取物品库失败: $e");
+      return await _checklistApiClient.listItems();
+    } on ChecklistApiException catch (e) {
+      developer.log("获取物品库失败: ${e.message}");
+      return [];
     }
-    return [];
   }
 
-  // 将选中的物品库商品，追加到模版中
-// 将选中的物品库商品，追加到模版中
-  Future<void> addItemsToTemplate(ChecklistTemplate template,
-      List<ItemLibrary> selectedItems, BuildContext context) async {
-    if (selectedItems.isEmpty) return;
+  Future<bool> syncItemsToTemplate(ChecklistTemplate template,
+      List<ItemLibrary> selectedItems, BuildContext? context) async {
+    final selectedIds = selectedItems
+        .where((item) => item.id != null)
+        .map((item) => item.id!)
+        .toSet();
+    final updatedItems = <TemplateItem>[];
 
-    // 1. 安全初始化：使用局部变量接管，避免 Dart 编译器对类属性(template.itemList)强解包的误判
-    final currentList = template.itemList ?? [];
-
-    // 2. 安全提取已有 ID：加了 .where((e) => e.itemId != null) 过滤掉由于历史脏数据导致 itemId 为空的情况
-    List<int> existingItemIds =
-        currentList.where((e) => e.id != null).map((e) => e.id!).toList();
-
-    for (var libItem in selectedItems) {
-      if (libItem.id == null) continue;
-
-      if (!existingItemIds.contains(libItem.id)) {
-        currentList.add(TemplateItem(
-          templateId: template.id,
-          itemId: libItem.id,
-          id: libItem.id, // 新增：将 libItem.id 赋值给 id 字段
-          quantity: 1, // 默认添加数量为 1
-          category: libItem.category,
-          itemName: libItem.name ?? "未知物品",
-          img: libItem.img,
-        ));
+    for (final item in template.itemList ?? []) {
+      if (item.itemId != null && selectedIds.contains(item.itemId)) {
+        updatedItems.add(item.deepCopy(templateId: template.id));
       }
     }
 
-    // 4. 将更新后的安全列表赋值回 template
-    template.itemList = currentList;
-
-    // 调用更新模版接口，将新的物品列表整体覆盖保存
-    await updateTemplate(template, context, showToast: false);
-    Get.back(); // 关闭物品选择抽屉
-  }
-
-  // 将选中的物品库商品，同步到模版中（支持新增和取消勾选移除）
-  Future<void> syncItemsToTemplate(ChecklistTemplate template,
-      List<ItemLibrary> selectedLibItems, BuildContext context) async {
-    // 1. 获取模版现有的物品列表
-    final currentList = template.itemList ?? [];
-
-    // 2. 获取用户最新勾选的所有物品 ID
-    final selectedIds =
-        selectedLibItems.where((e) => e.id != null).map((e) => e.id!).toSet();
-
-    List<TemplateItem> updatedList = [];
-
-    // 3. 第一步：保留原本就在模版里，且这次依然被勾选的物品（这样做是为了保留你之前设置的数量 quantity）
-    for (var item in currentList) {
-      if (item.id != null && selectedIds.contains(item.id!)) {
-        updatedList.add(item);
-      }
-    }
-
-    // 4. 第二步：找出哪些是这次全新勾选的，把它们加进模版（默认数量为 1）
-    final existingIds = updatedList.map((e) => e.id!).toSet();
-    for (var libItem in selectedLibItems) {
-      if (libItem.id != null && !existingIds.contains(libItem.id)) {
-        updatedList.add(TemplateItem(
+    for (final libraryItem in selectedItems) {
+      if (libraryItem.id == null) continue;
+      final alreadyPresent =
+          updatedItems.any((item) => item.itemId == libraryItem.id);
+      if (!alreadyPresent) {
+        updatedItems.add(TemplateItem(
+          id: 0,
           templateId: template.id,
-          itemId: libItem.id,
-          id: libItem.id, // 新增：将 libItem.id 赋值给 id 字段
+          itemId: libraryItem.id,
           quantity: 1,
-          category: libItem.category,
-          itemName: libItem.name ?? "未知物品",
-          img: libItem.img,
+          category: libraryItem.category,
+          itemName: libraryItem.name ?? "未知物品",
+          img: libraryItem.img,
         ));
       }
     }
 
-    // 5. 将更新后的列表赋值回 template 并保存
-    template.itemList = updatedList;
-    await updateTemplate(template, context, showToast: false);
-    Get.back(); // 关闭抽屉
+    final saved = await updateTemplate(
+      template.deepCopy(id: template.id)..itemList = updatedItems,
+      context,
+      showToast: false,
+    );
+    if (saved && context != null && context.mounted) Get.back();
+    return saved;
   }
 
-  // 更新模版内单个物品的数量，或删除物品
-  Future<void> modifyTemplateItem(ChecklistTemplate template,
-      TemplateItem itemToModify, int newQuantity, BuildContext context) async {
-    print("modifyTemplateItem: $itemToModify, $newQuantity");
-    print("modifyTemplateItem: ${template.itemList}");
-    if (template.itemList == null) return;
+  Future<bool> modifyTemplateItem(ChecklistTemplate template,
+      TemplateItem itemToModify, int newQuantity, BuildContext? context) async {
+    if (template.itemList == null) return false;
+    final copiedItems =
+        template.itemList!.map((item) => item.deepCopy()).toList();
+    final index = copiedItems.indexWhere((item) =>
+        item.id == itemToModify.id &&
+        item.itemId == itemToModify.itemId &&
+        item.itemName == itemToModify.itemName);
+    if (index == -1) return false;
 
     if (newQuantity <= 0) {
-      // 数量为 0 或以下，表示移除该物品
-      template.itemList!
-          .removeWhere((element) => element.id == itemToModify.id);
+      copiedItems.removeAt(index);
     } else {
-      // 修改数量
-      int idx = template.itemList!
-          .indexWhere((element) => element.id == itemToModify.id);
-      if (idx != -1) {
-        template.itemList![idx].quantity = newQuantity;
+      copiedItems[index].quantity = newQuantity;
+    }
+    final saved = await updateTemplate(
+      template.deepCopy(id: template.id)..itemList = copiedItems,
+      context,
+      showToast: false,
+    );
+    if (saved && context != null && context.mounted) Get.back();
+    return saved;
+  }
+
+  Future<bool> instantiateTemplate(
+      int templateId, String name, BuildContext context) async {
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty) {
+      JournalToast.showError(context, "请输入清单名称");
+      return false;
+    }
+    if (isSubmitting.value) return false;
+    isSubmitting.value = true;
+    try {
+      JournalToast.showLoading(context, text: "创建清单中...");
+      await _checklistApiClient.instantiateTemplate(templateId, normalizedName);
+      JournalToast.dismiss();
+      if (context.mounted) {
+        Get.back();
+        JournalToast.showSuccess(context, "清单已创建");
+      }
+      if (Get.isRegistered<MissionController>()) {
+        Get.find<MissionController>().loadInitialData();
+      }
+      return true;
+    } on ChecklistApiException catch (e) {
+      JournalToast.dismiss();
+      if (context.mounted) JournalToast.showError(context, e.message);
+      return false;
+    } finally {
+      isSubmitting.value = false;
+    }
+  }
+
+  void _mergeCategories(List<ChecklistTemplate> templates) {
+    final merged = <String>{"旅行", "出差", "户外", "日常", "其它"};
+    for (final template in templates) {
+      if (template.category != null && template.category!.isNotEmpty) {
+        merged.add(template.category!);
       }
     }
-
-    await updateTemplate(template, context, showToast: false);
-    Get.back(); // 关闭数量修改小弹窗
+    categories.assignAll(merged.toList());
   }
 }

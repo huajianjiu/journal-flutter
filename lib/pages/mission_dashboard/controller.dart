@@ -41,6 +41,7 @@ class MissionController extends GetxController {
   bool _tripReorderSaving = false;
   List<TripModel>? _tripConfirmedOrder;
   final Set<int> _deletingTripIds = <int>{};
+  final Set<int> _togglingChecklistItemIds = <int>{};
 
   // 页面状态
   EasyRefreshController? refreshController = EasyRefreshController();
@@ -177,6 +178,7 @@ class MissionController extends GetxController {
 
   // 切换物品装箱状态 (支持乐观更新)
   Future<void> toggleChecklistItem(TripItem item) async {
+    if (item.id <= 0 || !_togglingChecklistItemIds.add(item.id)) return;
     HapticFeedback.lightImpact();
 
     // 乐观更新 UI：先变状态，再请求接口
@@ -187,10 +189,23 @@ class MissionController extends GetxController {
     update(["mission"]);
 
     try {
-      await HttpRequest.request(
-        Method.post,
-        "/checklist/trip/toggle?tripItemId=${item.id}&isPacked=${item.isPacked}",
-      );
+      final updated =
+          await _checklistApiClient.toggleTripItem(item.id, item.isPacked);
+      item.isPacked = updated.isPacked;
+      final trip = currentTrip.value;
+      if (trip != null && trip.itemList != null) {
+        final index = trip.itemList!.indexWhere((e) => e.id == updated.id);
+        if (index != -1) {
+          trip.itemList![index] = updated;
+        }
+      }
+      final taskIndex = tasks.indexWhere((e) => e.id == updated.id);
+      if (taskIndex != -1) {
+        tasks[taskIndex] = updated;
+      }
+      tasks.refresh();
+      currentTrip.refresh();
+      update(["mission"]);
     } catch (e) {
       // 失败回滚
       item.isPacked = originalState;
@@ -200,6 +215,8 @@ class MissionController extends GetxController {
       if (Get.context != null) {
         JournalToast.showError(Get.context!, "状态同步失败，请重试");
       }
+    } finally {
+      _togglingChecklistItemIds.remove(item.id);
     }
   }
 

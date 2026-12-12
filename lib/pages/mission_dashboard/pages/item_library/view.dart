@@ -245,6 +245,7 @@ class ItemLibraryPage extends GetView<ItemLibraryController> {
                             content: "确定要删除 ${item.name} 吗？",
                             onConfirm: () {
                               controller.deleteItem(item.id!, context);
+                              // 确认框已自动关闭，这里仅关闭下方的物品编辑弹窗。
                               Get.back();
                             },
                           );
@@ -430,7 +431,6 @@ class ItemLibraryPage extends GetView<ItemLibraryController> {
           content: "确定要删除 ${item.name} 吗？",
           onConfirm: () {
             controller.deleteItem(item.id!, context);
-            Get.back();
           },
         );
       },

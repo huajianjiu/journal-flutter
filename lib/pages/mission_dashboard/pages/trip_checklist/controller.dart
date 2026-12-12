@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:journal/components/journal_toast.dart';
 import 'package:journal/models/trip_item.dart';
-import 'package:journal/request/request.dart';
 import 'package:journal/models/trip.dart';
 import 'package:journal/models/item_library_model.dart';
+import 'package:journal/pages/mission_dashboard/controller.dart';
 import 'package:journal/services/checklist_api_client.dart';
 
 class TripListController extends GetxController {
@@ -27,6 +27,9 @@ class TripListController extends GetxController {
   final RxList<Trip> allTrips = <Trip>[].obs;
   final RxBool isLoading = false.obs;
   final RxBool isCreating = false.obs;
+  final RxBool isUpdating = false.obs;
+  final RxSet<int> deletingIds = <int>{}.obs;
+  final RxSet<int> switchingIds = <int>{}.obs;
 
   EasyRefreshController easyRefreshController = EasyRefreshController();
 
@@ -99,61 +102,66 @@ class TripListController extends GetxController {
     }
   }
 
-  Future<void> updateTrip(Trip trip, BuildContext context,
+  Future<bool> updateTrip(Trip trip, BuildContext context,
       {bool showToast = true}) async {
+    if (isUpdating.value) return false;
+    isUpdating.value = true;
     try {
       if (showToast) JournalToast.showLoading(context, text: "保存中...");
-
-      // 构造保存参数
-      final params = {
-        "id": trip.id,
-        "name": trip.name,
-        "itemList": trip.itemList
-            ?.map((e) => {
-                  "id": e.id,
-                  "tripId": e.tripId,
-                  "itemName": e.itemName,
-                  "isPacked": e.isPacked,
-                  "quantity": e.quantity
-                })
-            .toList()
-      };
-
-      await HttpRequest.request(
-        Method.post,
-        "/checklist/trip/update", // 假设的更新接口
-        params: params,
-        success: (_) {
-          JournalToast.dismiss();
-          int index = allTrips.indexWhere((e) => e.id == trip.id);
-          if (index != -1) {
-            allTrips[index] = trip;
-            allTrips.refresh(); // 刷新 UI
-          }
-          if (showToast) JournalToast.showSuccess(context, "已更新");
-        },
-      );
+      final updated = await _checklistApiClient.updateTrip(trip);
+      final index = allTrips.indexWhere((e) => e.id == updated.id);
+      if (index != -1) {
+        allTrips[index] = updated;
+      }
+      allTrips.refresh();
+      JournalToast.dismiss();
+      if (showToast && context.mounted) {
+        JournalToast.showSuccess(context, "已更新");
+      }
+      _refreshMissionChecklist();
+      return true;
+    } on ChecklistApiException catch (e) {
+      JournalToast.dismiss();
+      if (context.mounted) {
+        JournalToast.showError(context, e.message);
+      }
+      return false;
     } catch (e) {
       JournalToast.dismiss();
       if (context.mounted) {
         JournalToast.showError(context, "更新失败");
       }
+      return false;
+    } finally {
+      isUpdating.value = false;
     }
   }
 
   Future<void> deleteTrip(int id, BuildContext context) async {
+    if (deletingIds.contains(id)) return;
+    deletingIds.add(id);
     try {
       JournalToast.showLoading(context, text: "删除中...");
-      await HttpRequest.request(
-        Method.post,
-        "/checklist/trip/delete/$id",
-        success: (_) {
-          JournalToast.dismiss();
-          allTrips.removeWhere((item) => item.id == id);
-        },
-      );
+      await _checklistApiClient.deleteTrip(id);
+      allTrips.removeWhere((item) => item.id == id);
+      await fetchTrips();
+      JournalToast.dismiss();
+      if (context.mounted) {
+        JournalToast.showSuccess(context, "清单已删除");
+      }
+      _refreshMissionChecklist();
+    } on ChecklistApiException catch (e) {
+      JournalToast.dismiss();
+      if (context.mounted) {
+        JournalToast.showError(context, e.message);
+      }
     } catch (e) {
       JournalToast.dismiss();
+      if (context.mounted) {
+        JournalToast.showError(context, "删除失败");
+      }
+    } finally {
+      deletingIds.remove(id);
     }
   }
 
@@ -163,12 +171,7 @@ class TripListController extends GetxController {
 
   Future<List<ItemLibrary>> fetchAllLibraryItems() async {
     try {
-      var data =
-          await HttpRequest.request(Method.get, "/checklist/item/list/all");
-      if (data != null && data['data'] != null) {
-        return List<ItemLibrary>.from(
-            (data['data'] as List).map((item) => ItemLibrary.fromJson(item)));
-      }
+      return await _checklistApiClient.listItems();
     } catch (e) {
       developer.log("获取物品库失败: $e");
     }
@@ -179,7 +182,7 @@ class TripListController extends GetxController {
   Future<void> syncItemsToTrip(Trip trip, List<ItemLibrary> selectedLibItems,
       BuildContext context) async {
     final currentList = trip.itemList ?? [];
-    List<TripItem> updatedList = [];
+    final updatedList = <TripItem>[];
 
     // 1. 保留原本就在行程里，且这次依然被勾选的物品（为了保留之前的数量 quantity 和 打包状态 isPacked）
     for (var item in currentList) {
@@ -193,7 +196,7 @@ class TripListController extends GetxController {
     for (var libItem in selectedLibItems) {
       if (libItem.name != null && !existingNames.contains(libItem.name)) {
         updatedList.add(TripItem(
-          id: 0, // 0 或 null，由后端自动生成主键
+          id: 0,
           tripId: trip.id,
           itemName: libItem.name!,
           isPacked: false,
@@ -202,26 +205,30 @@ class TripListController extends GetxController {
       }
     }
 
-    trip.itemList = updatedList;
-    await updateTrip(trip, context, showToast: false);
-    Get.back(); // 关闭抽屉
+    final saved = await updateTrip(
+      trip.copyWith(itemList: updatedList),
+      context,
+      showToast: false,
+    );
+    if (saved) Get.back();
   }
 
   // 更新行程内单个物品的数量，或删除物品
   Future<void> modifyTripItem(Trip trip, TripItem itemToModify, int newQuantity,
       BuildContext context) async {
     if (trip.itemList == null) return;
+    final updatedList = trip.itemList!.map((item) => item.copyWith()).toList();
 
     if (newQuantity <= 0) {
       // 数量为 0 或以下，移除该物品 (通过 itemName 匹配)
-      trip.itemList!
+      updatedList
           .removeWhere((element) => element.itemName == itemToModify.itemName);
     } else {
       // 修改数量 (由于新模型 quantity 是 final，我们重新创建一个实例替换它)
-      int idx = trip.itemList!
+      int idx = updatedList
           .indexWhere((element) => element.itemName == itemToModify.itemName);
       if (idx != -1) {
-        trip.itemList![idx] = TripItem(
+        updatedList[idx] = TripItem(
           id: itemToModify.id,
           tripId: itemToModify.tripId,
           itemName: itemToModify.itemName,
@@ -231,13 +238,39 @@ class TripListController extends GetxController {
       }
     }
 
-    await updateTrip(trip, context, showToast: false);
-    Get.back();
+    final saved = await updateTrip(
+      trip.copyWith(itemList: updatedList),
+      context,
+      showToast: false,
+    );
+    if (saved) Get.back();
   }
 
-  void toggleCurrent(int id, BuildContext context) {
-    HttpRequest.request(Method.put, "/checklist/trip/toggle/$id");
-    JournalToast.showSuccess(context, "已更新");
-    fetchTrips();
+  Future<void> toggleCurrent(int id, BuildContext context) async {
+    if (switchingIds.contains(id)) return;
+    switchingIds.add(id);
+    try {
+      JournalToast.showLoading(context, text: "切换中...");
+      await _checklistApiClient.switchCurrentTrip(id);
+      await fetchTrips();
+      JournalToast.dismiss();
+      if (context.mounted) {
+        JournalToast.showSuccess(context, "当前清单已切换");
+      }
+      _refreshMissionChecklist();
+    } on ChecklistApiException catch (e) {
+      JournalToast.dismiss();
+      if (context.mounted) {
+        JournalToast.showError(context, e.message);
+      }
+    } finally {
+      switchingIds.remove(id);
+    }
+  }
+
+  void _refreshMissionChecklist() {
+    if (Get.isRegistered<MissionController>()) {
+      Get.find<MissionController>().loadItems();
+    }
   }
 }

@@ -1,5 +1,7 @@
 import 'package:journal/models/item_library_model.dart';
+import 'package:journal/models/checklist_template_model.dart';
 import 'package:journal/models/trip.dart';
+import 'package:journal/models/trip_item.dart';
 import 'package:journal/request/request.dart';
 
 typedef ChecklistRequest = Future<dynamic> Function(
@@ -62,6 +64,47 @@ class ChecklistApiClient {
     return Trip.fromJson(Map<String, dynamic>.from(data));
   }
 
+  Future<Trip> updateTrip(Trip trip) async {
+    final response = await _send(
+      Method.post,
+      '/checklist/trip/update',
+      params: trip.toJson(),
+    );
+    return _tripFromResponse(response);
+  }
+
+  Future<TripItem> toggleTripItem(int tripItemId, bool isPacked) async {
+    final response = await _send(
+      Method.post,
+      '/checklist/trip/toggle?tripItemId=$tripItemId&isPacked=$isPacked',
+    );
+    final data = _data(response);
+    if (data is! Map) throw const ChecklistApiException('装箱结果格式异常');
+    return TripItem.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Trip> switchCurrentTrip(int tripId) async {
+    final response = await _send(
+      Method.put,
+      '/checklist/trip/toggle/$tripId',
+    );
+    return _tripFromResponse(response);
+  }
+
+  Future<void> deleteTrip(int tripId) async {
+    final response = await _send(Method.post, '/checklist/trip/delete/$tripId');
+    _data(response);
+  }
+
+  Future<Trip> instantiateTemplate(int sourceTemplateId, String name) async {
+    final response = await _send(
+      Method.post,
+      '/checklist/trip/instantiate',
+      params: {'sourceTemplateId': sourceTemplateId, 'name': name},
+    );
+    return _tripFromResponse(response);
+  }
+
   Future<List<ItemLibrary>> listItems() async {
     final response = await _send(Method.get, '/checklist/item/list/all');
     final data = _data(response);
@@ -106,6 +149,52 @@ class ChecklistApiClient {
     _data(response);
   }
 
+  Future<List<ChecklistTemplate>> listTemplates() async {
+    final response = await _send(Method.get, '/checklist/template/list');
+    final data = _data(response);
+    if (data == null) return <ChecklistTemplate>[];
+    if (data is! List) throw const ChecklistApiException('模板列表格式异常');
+    return data
+        .whereType<Map>()
+        .map((item) =>
+            ChecklistTemplate.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<ChecklistTemplate> createTemplate(ChecklistTemplate template) async {
+    final response = await _send(
+      Method.post,
+      '/checklist/template/create',
+      params: template.toJson(),
+    );
+    return _templateFromResponse(response);
+  }
+
+  Future<ChecklistTemplate> updateTemplate(ChecklistTemplate template) async {
+    final response = await _send(
+      Method.post,
+      '/checklist/template/update',
+      params: template.toJson(),
+    );
+    return _templateFromResponse(response);
+  }
+
+  Future<void> deleteTemplate(int templateId) async {
+    final response =
+        await _send(Method.post, '/checklist/template/delete/$templateId');
+    _data(response);
+  }
+
+  Future<ChecklistTemplate> copyTemplate(
+      int sourceTemplateId, String newTemplateName) async {
+    final response = await _send(
+      Method.post,
+      '/checklist/template/copy/$sourceTemplateId',
+      params: {'newTemplateName': newTemplateName},
+    );
+    return _templateFromResponse(response);
+  }
+
   ItemLibrary _itemFromResponse(dynamic response) {
     final data = _data(response);
     if (data is! Map) throw const ChecklistApiException('物品数据格式异常');
@@ -114,6 +203,27 @@ class ChecklistApiClient {
       throw const ChecklistApiException('服务端未返回有效物品 ID');
     }
     return item;
+  }
+
+  Trip _tripFromResponse(dynamic response) {
+    final data = _data(response);
+    if (data is! Map) throw const ChecklistApiException('清单数据格式异常');
+    final trip = Trip.fromJson(Map<String, dynamic>.from(data));
+    if (trip.id <= 0) {
+      throw const ChecklistApiException('服务端未返回有效清单 ID');
+    }
+    return trip;
+  }
+
+  ChecklistTemplate _templateFromResponse(dynamic response) {
+    final data = _data(response);
+    if (data is! Map) throw const ChecklistApiException('模板数据格式异常');
+    final template =
+        ChecklistTemplate.fromJson(Map<String, dynamic>.from(data));
+    if (template.id == null || template.id! <= 0) {
+      throw const ChecklistApiException('服务端未返回有效模板 ID');
+    }
+    return template;
   }
 
   dynamic _data(dynamic response) {

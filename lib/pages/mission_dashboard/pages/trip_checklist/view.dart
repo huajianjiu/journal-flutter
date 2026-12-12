@@ -578,14 +578,18 @@ class TripChecklistPage extends GetView<TripListController> {
                     () => TextButton(
                       onPressed: isAdd && controller.isCreating.value
                           ? null
-                          : () {
+                          : () async {
                               if (isAdd) {
                                 controller.addTrip(
                                     nameController.text, context);
                               } else {
-                                trip!.name = nameController.text;
-                                controller.updateTrip(trip, context);
-                                Get.back();
+                                final updated = trip!
+                                    .copyWith(name: nameController.text.trim());
+                                final saved = await controller.updateTrip(
+                                    updated, context);
+                                if (saved && context.mounted) {
+                                  Get.back();
+                                }
                               }
                             },
                       style: TextButton.styleFrom(

@@ -162,7 +162,7 @@ class CreateActivityController extends GetxController {
         Method.post,
         "/activity/exit/${activity.value.activityId}",
         success: (d) {
-          Get.back();
+          // JournalDialog 已自动关闭，这里只退出账本页面。
           Get.back();
           eventBus.fire(const NeedRefreshData(
               refreshChartsList: true,

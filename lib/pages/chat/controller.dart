@@ -430,7 +430,6 @@ class ChatController extends GetxController {
           refreshChartsList: true,
           refreshActivityList: true,
           refreshCurrentActivity: true));
-      Get.back();
       messages.removeWhere((element) => element.id == expenseId);
       update(["chat"]);
     });
@@ -446,7 +445,6 @@ class ChatController extends GetxController {
   // 播放音频
   void tts(String text, BuildContext context) {
     JournalDialog.show(context, title: "播放语音？", onConfirm: () {
-      Get.back();
       JournalToast.showLoading(context);
       HttpRequest.request(Method.get,
           "/ai/tts?sentence=$text&activityId=${activity.value.activityId}",

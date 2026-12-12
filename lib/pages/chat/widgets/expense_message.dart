@@ -173,8 +173,6 @@ Widget buildExpenseMessage(types.Message message, controller, context) {
                 JournalDialog.show(Get.context!,
                     title: "删除提示", content: "确认删除这条账单吗？", onConfirm: () {
                   controller.deleteExpense(item['expenseId']);
-                }, onCancel: () {
-                  Get.back();
                 });
               },
             ),

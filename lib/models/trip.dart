@@ -28,4 +28,29 @@ class Trip {
           : const [],
     );
   }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'name': name,
+      'current': isCurrent,
+      'itemList': itemList?.map((item) => item.toJson()).toList() ?? [],
+    };
+  }
+
+  Trip copyWith({
+    int? id,
+    String? name,
+    bool? isCurrent,
+    List<TripItem>? itemList,
+  }) {
+    return Trip(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      isCurrent: isCurrent ?? this.isCurrent,
+      itemList: itemList ??
+          this.itemList?.map((item) => item.copyWith()).toList() ??
+          [],
+    );
+  }
 }
