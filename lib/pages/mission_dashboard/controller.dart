@@ -36,6 +36,10 @@ class MissionController extends GetxController {
 
   var currentTrip = Rxn<Trip>(); // 当前选中的清单大对象
   var checklistTrips = <Trip>[].obs; // 可切换的清单列表（用于下拉）
+  int _tripReorderRevision = 0;
+  bool _tripReorderSaving = false;
+  List<TripModel>? _tripConfirmedOrder;
+  final Set<int> _deletingTripIds = <int>{};
 
   // 页面状态
   EasyRefreshController? refreshController = EasyRefreshController();
@@ -225,13 +229,22 @@ class MissionController extends GetxController {
   // 5. 行程卡片逻辑 (Trip Card Logic)
   // ========================================================================
 
-  void loadTrips() async {
+  Future<void> loadTrips() async {
     try {
-      var response = await HttpRequest.request(Method.get, "/travel/list");
-      trips.clear();
-      response['data']?.forEach((element) {
-        trips.add(TripModel.fromJson(element));
-      });
+      final response = await HttpRequest.request(Method.get, "/travel/list");
+      if (!_isSuccessResponse(response)) {
+        throw Exception(_responseMessage(response, "加载行程失败"));
+      }
+      final data = response['data'];
+      final loaded = <TripModel>[];
+      if (data is List) {
+        for (final element in data) {
+          if (element is Map) {
+            loaded.add(TripModel.fromJson(Map<String, dynamic>.from(element)));
+          }
+        }
+      }
+      trips.assignAll(loaded);
       update(["mission"]);
     } catch (e) {
       print("加载行程失败: $e");
@@ -240,25 +253,44 @@ class MissionController extends GetxController {
 
   // 拖拽排序行程
   void reorderTrips(int oldIndex, int newIndex) {
+    if (oldIndex < 0 ||
+        oldIndex >= trips.length ||
+        newIndex < 0 ||
+        newIndex > trips.length ||
+        _deletingTripIds.isNotEmpty) {
+      return;
+    }
     if (oldIndex < newIndex) {
       newIndex -= 1;
     }
-    final TripModel item = trips.removeAt(oldIndex);
-    trips.insert(newIndex, item);
-    HttpRequest.request(Method.post, "/travel/reorder", params: trips);
+    if (oldIndex == newIndex) return;
+    if (newIndex < 0 || newIndex >= trips.length) return;
+
+    _tripConfirmedOrder ??= List<TripModel>.from(trips);
+    final ordered = List<TripModel>.from(trips);
+    final item = ordered.removeAt(oldIndex);
+    ordered.insert(newIndex, item);
+    _resetTripIndexes(ordered);
+    trips.assignAll(ordered);
+    update(["mission"]);
+
+    _tripReorderRevision++;
+    unawaited(_persistLatestTripOrder());
   }
 
   // 删除行程
   void deleteTrip(TripModel trip, BuildContext context) {
+    if (trip.id != null && _deletingTripIds.contains(trip.id)) {
+      JournalToast.show(context, "正在删除该行程，请稍候");
+      return;
+    }
     JournalDialog.show(
       context,
       title: "确认删除",
       content: "确定要删除 ${trip.depCity}-${trip.arrCity} 的行程吗？",
       confirmText: "删除",
       onConfirm: () {
-        trips.remove(trip);
-        HttpRequest.request(Method.delete, "/travel/delete/${trip.id}");
-        Get.back();
+        unawaited(_deleteTrip(trip, context));
       },
     );
   }
@@ -266,32 +298,207 @@ class MissionController extends GetxController {
   // 显示编辑/新增确认框
   void showConfirmDialog(TripModel trip, BuildContext context,
       {TripModel? existingTrip}) {
+    if (trip.id != null && _deletingTripIds.contains(trip.id)) {
+      JournalToast.show(context, "正在删除该行程，请稍候");
+      return;
+    }
+    if (_tripReorderSaving) {
+      JournalToast.show(context, "正在保存行程顺序，请稍候");
+      return;
+    }
     Get.bottomSheet(
       TripEditDialog(
         initialTrip: trip,
-        onConfirm: (newTrip) {
-          if (existingTrip != null) {
-            // 更新
-            int index = trips.indexOf(existingTrip);
-            newTrip.id = existingTrip.id;
-            if (index != -1) {
-              trips[index] = newTrip;
-              developer.log("更新行程: $newTrip");
-              HttpRequest.request(Method.put, "/travel/edit", params: newTrip);
-              JournalToast.showSuccess(context, "行程已更新");
-            }
-          } else {
-            // 新增
-            trips.add(newTrip);
-            HttpRequest.request(Method.post, "/travel/save", params: newTrip);
-            JournalToast.showSuccess(context, "行程已添加");
-          }
-          Get.back();
-        },
+        onConfirm: (newTrip) => existingTrip == null
+            ? _createTrip(newTrip, context)
+            : _updateTrip(existingTrip, newTrip, context),
       ),
       isScrollControlled: true,
       enableDrag: true,
     );
+  }
+
+  Future<String?> _createTrip(TripModel newTrip, BuildContext context) async {
+    try {
+      final response = await HttpRequest.request(
+        Method.post,
+        "/travel/save",
+        params: newTrip.toJson(),
+      );
+      final saved = _tripFromResponse(response);
+      if (saved == null ||
+          saved.id == null ||
+          saved.id! <= 0 ||
+          saved.indexOrder == null ||
+          saved.indexOrder! < 0) {
+        return "服务端返回的行程数据不完整，请刷新后重试";
+      }
+      trips.add(saved);
+      update(["mission"]);
+      if (context.mounted) {
+        JournalToast.showSuccess(context, "行程已添加");
+      }
+      return null;
+    } catch (e) {
+      developer.log("新增行程失败: $e");
+      return "保存失败，请稍后重试";
+    }
+  }
+
+  Future<String?> _updateTrip(
+    TripModel existingTrip,
+    TripModel newTrip,
+    BuildContext context,
+  ) async {
+    if (existingTrip.id == null) {
+      return "行程尚未保存，请先刷新列表";
+    }
+    final index = trips.indexOf(existingTrip);
+    if (index == -1) {
+      return "行程已不存在，请刷新后重试";
+    }
+
+    newTrip.id = existingTrip.id;
+    newTrip.indexOrder = existingTrip.indexOrder;
+    trips[index] = newTrip;
+    update(["mission"]);
+
+    try {
+      final response = await HttpRequest.request(
+        Method.put,
+        "/travel/edit",
+        params: newTrip.toJson(),
+      );
+      final updated = _tripFromResponse(response);
+      if (updated == null ||
+          updated.id != existingTrip.id ||
+          updated.indexOrder == null ||
+          updated.indexOrder! < 0) {
+        throw Exception(_responseMessage(response, "更新行程失败"));
+      }
+      trips[index] = updated;
+      update(["mission"]);
+      if (context.mounted) {
+        JournalToast.showSuccess(context, "行程已更新");
+      }
+      return null;
+    } catch (e) {
+      developer.log("更新行程失败: $e");
+      trips[index] = existingTrip;
+      update(["mission"]);
+      return "更新失败，已恢复原内容，请稍后重试";
+    }
+  }
+
+  Future<void> _deleteTrip(TripModel trip, BuildContext context) async {
+    final tripId = trip.id;
+    if (tripId == null) {
+      if (context.mounted) {
+        JournalToast.showError(context, "行程尚未保存，无法删除");
+      }
+      return;
+    }
+    if (_tripReorderSaving) {
+      if (context.mounted) {
+        JournalToast.show(context, "正在保存行程顺序，请稍后再删除");
+      }
+      return;
+    }
+    if (!_deletingTripIds.add(tripId)) return;
+
+    try {
+      final response = await HttpRequest.request(
+        Method.delete,
+        "/travel/delete/$tripId",
+      );
+      if (!_isSuccessResponse(response)) {
+        throw Exception(_responseMessage(response, "删除行程失败"));
+      }
+      final index = trips.indexWhere((item) => item.id == tripId);
+      if (index != -1) {
+        trips.removeAt(index);
+        _resetTripIndexes(trips);
+        update(["mission"]);
+      }
+      if (context.mounted) {
+        JournalToast.showSuccess(context, "行程已删除");
+      }
+    } catch (e) {
+      developer.log("删除行程失败: $e");
+      if (context.mounted) {
+        JournalToast.showError(context, "删除失败，行程未修改，请稍后重试");
+      }
+    } finally {
+      _deletingTripIds.remove(tripId);
+    }
+  }
+
+  Future<void> _persistLatestTripOrder() async {
+    if (_tripReorderSaving) return;
+    _tripReorderSaving = true;
+    try {
+      while (true) {
+        final revision = _tripReorderRevision;
+        final requestedOrder = List<TripModel>.from(trips);
+        final response = await HttpRequest.request(
+          Method.post,
+          "/travel/reorder",
+          params: requestedOrder.map((trip) => trip.toJson()).toList(),
+        );
+        if (!_isSuccessResponse(response)) {
+          throw Exception(_responseMessage(response, "保存行程顺序失败"));
+        }
+
+        _tripConfirmedOrder = requestedOrder;
+        if (revision == _tripReorderRevision) {
+          _tripConfirmedOrder = null;
+          break;
+        }
+      }
+    } catch (e) {
+      developer.log("保存行程顺序失败: $e");
+      final rollbackOrder = _tripConfirmedOrder;
+      if (rollbackOrder != null) {
+        trips.assignAll(rollbackOrder);
+        _resetTripIndexes(trips);
+        update(["mission"]);
+      }
+      _tripConfirmedOrder = null;
+      _tripReorderRevision++;
+      final context = Get.context;
+      if (context != null && context.mounted) {
+        JournalToast.showError(context, "排序保存失败，已恢复到服务端确认的顺序");
+      }
+    } finally {
+      _tripReorderSaving = false;
+    }
+  }
+
+  void _resetTripIndexes(List<TripModel> items) {
+    for (var index = 0; index < items.length; index++) {
+      items[index].indexOrder = index;
+    }
+  }
+
+  bool _isSuccessResponse(dynamic response) {
+    return response is Map && response['code'] == 0;
+  }
+
+  TripModel? _tripFromResponse(dynamic response) {
+    if (!_isSuccessResponse(response)) return null;
+    final data = response['data'];
+    if (data is! Map) return null;
+    return TripModel.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  String _responseMessage(dynamic response, String fallback) {
+    if (response is Map) {
+      final message = response['msg'] ?? response['errorMsg'];
+      if (message is String && message.isNotEmpty) {
+        return message;
+      }
+    }
+    return fallback;
   }
 
   // ========================================================================

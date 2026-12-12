@@ -5,7 +5,7 @@ import 'package:journal/models/trip_card_model.dart';
 
 class TripEditDialog extends StatefulWidget {
   final TripModel initialTrip;
-  final Function(TripModel) onConfirm;
+  final Future<String?> Function(TripModel) onConfirm;
 
   const TripEditDialog({
     Key? key,
@@ -28,6 +28,7 @@ class _TripEditDialogState extends State<TripEditDialog> {
   late TextEditingController _arrTimeController;
   late TextEditingController _seatClassController;
   late TextEditingController _seatDetailController;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -68,46 +69,101 @@ class _TripEditDialogState extends State<TripEditDialog> {
     super.dispose();
   }
 
-  void _onSave() {
+  Future<void> _onSave() async {
+    if (_saving) return;
+    final validationError = _validateInputs();
+    if (validationError != null) {
+      Get.snackbar("无法保存", validationError);
+      return;
+    }
+
     // 构造 JSON 数据以创建新的 TripModel
     Map<String, dynamic> json = {
       'type': widget.initialTrip.type,
       'status': widget.initialTrip.status,
       'transport': {
-        'number': _numberController.text,
+        'number': _numberController.text.trim(),
         'duration': widget.initialTrip.duration, // 暂时保留原时长
       },
       'departure': {
-        'city': _depCityController.text,
-        'station_airport': _depStationController.text,
-        'time': _depTimeController.text,
-        'date': _depDateController.text,
+        'city': _depCityController.text.trim(),
+        'station_airport': _depStationController.text.trim(),
+        'time': _depTimeController.text.trim(),
+        'date': _depDateController.text.trim(),
         'gate_platform': widget.initialTrip.depGate,
       },
       'arrival': {
-        'city': _arrCityController.text,
-        'station_airport': _arrStationController.text,
-        'time': _arrTimeController.text,
+        'city': _arrCityController.text.trim(),
+        'station_airport': _arrStationController.text.trim(),
+        'time': _arrTimeController.text.trim(),
         'day_diff': widget.initialTrip.dayDiff,
       },
       'finance': {
-        'seat_class': _seatClassController.text,
-        'seat_detail': _seatDetailController.text,
+        'seat_class': _seatClassController.text.trim(),
+        'seat_detail': _seatDetailController.text.trim(),
       },
       'meta': {
         'remark': widget.initialTrip.remark,
       }
     };
 
+    setState(() => _saving = true);
     try {
-      print("Saving trip with JSON: $json");
       final newTrip = TripModel.fromJson(json);
-      widget.onConfirm(newTrip);
-      Get.back();
+      final error = await widget.onConfirm(newTrip);
+      if (!mounted) return;
+      if (error == null) {
+        Get.back();
+      } else {
+        setState(() => _saving = false);
+        Get.snackbar("保存失败", error);
+      }
     } catch (e) {
       print("Error saving trip: $e");
-      Get.snackbar("错误", "保存失败: $e");
+      if (!mounted) return;
+      setState(() => _saving = false);
+      Get.snackbar("保存失败", "请检查网络后重试");
     }
+  }
+
+  String? _validateInputs() {
+    if (_numberController.text.trim().isEmpty) {
+      return "请填写车次或航班号";
+    }
+    if (_depCityController.text.trim().isEmpty) {
+      return "请填写出发城市";
+    }
+    if (_arrCityController.text.trim().isEmpty) {
+      return "请填写到达城市";
+    }
+
+    final depDate = _depDateController.text.trim();
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(depDate)) {
+      return "出发日期格式应为 YYYY-MM-DD";
+    }
+    try {
+      final parts = depDate.split('-').map(int.parse).toList();
+      final parsed = DateTime(parts[0], parts[1], parts[2]);
+      if (parsed.year != parts[0] ||
+          parsed.month != parts[1] ||
+          parsed.day != parts[2]) {
+        return "请填写有效的出发日期";
+      }
+    } catch (_) {
+      return "请填写有效的出发日期";
+    }
+
+    if (!_isValidTime(_depTimeController.text.trim())) {
+      return "出发时间格式应为 HH:mm";
+    }
+    if (!_isValidTime(_arrTimeController.text.trim())) {
+      return "到达时间格式应为 HH:mm";
+    }
+    return null;
+  }
+
+  bool _isValidTime(String value) {
+    return RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$').hasMatch(value);
   }
 
   @override
@@ -229,7 +285,7 @@ class _TripEditDialogState extends State<TripEditDialog> {
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton(
-                  onPressed: _onSave,
+                  onPressed: _saving ? null : _onSave,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: appColors.primaryText,
                     foregroundColor: appColors.cardBackground,
@@ -238,9 +294,17 @@ class _TripEditDialogState extends State<TripEditDialog> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  child: const Text("确认添加",
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  child: _saving
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text(
+                          "确认保存",
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold),
+                        ),
                 ),
               ),
             ),

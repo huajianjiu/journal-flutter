@@ -349,22 +349,22 @@ class _ExquisiteTripCardState extends State<ExquisiteTripCard> {
         _buildActionButton(
             icon: RemixIcons.map_2_line,
             label: "导航",
-            // 核心修改：调用工具类
-            onTap: () => TripActionUtil.launchApp(context, 'map'),
+            onTap: () => TripActionUtil.launchApp(context, 'map', trip: trip),
             appColors: appColors),
         if (isTrain) ...[
           _buildVerticalDivider(appColors),
           _buildActionButton(
               icon: Icons.train_outlined,
               label: "12306",
-              onTap: () => TripActionUtil.launchApp(context, '12306'),
+              onTap: () =>
+                  TripActionUtil.launchApp(context, '12306', trip: trip),
               appColors: appColors),
         ],
         _buildVerticalDivider(appColors),
         _buildActionButton(
             icon: RemixIcons.app_store_line,
             label: "携程",
-            onTap: () => TripActionUtil.launchApp(context, 'ctrip'),
+            onTap: () => TripActionUtil.launchApp(context, 'ctrip', trip: trip),
             appColors: appColors),
         _buildVerticalDivider(appColors),
         _buildActionButton(
