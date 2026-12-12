@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:fluwx/fluwx.dart';
 import 'package:get/get.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:in_app_review/in_app_review.dart';
 import 'package:journal/components/journal_toast.dart';
 
@@ -25,12 +26,14 @@ import 'package:journal/util/avatar_image_provider.dart';
 import 'package:journal/util/dialog_util.dart';
 import 'package:journal/util/media_util.dart';
 import 'package:journal/util/sp_util.dart';
+import 'avatar_update.dart';
 
 class ProfileController extends GetxController {
   final JournalBackupService _backupService = JournalBackupService();
   bool _backupBusy = false;
   var nicknameTextEditController = TextEditingController();
   Fluwx fluwx = Fluwx();
+  bool _updatingAvatar = false;
 
   ProfileController();
   Rx<User> user = User(
@@ -281,42 +284,138 @@ class ProfileController extends GetxController {
   }
 
   void changeUserAvatar(BuildContext context) async {
+    if (_updatingAvatar) return;
+    _updatingAvatar = true;
     // 1. 选图
-    File? file = await MediaHelper.pickImageWithPermission(context);
-    if (file == null) return; // 用户取消或没权限
+    final pickedFile = await MediaHelper.pickImageWithPermission(context);
+    if (pickedFile == null || !context.mounted) {
+      _updatingAvatar = false;
+      return;
+    }
+
+    final appColors = Theme.of(context).extension<AppThemeColors>()!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    File? uploadFile;
+    try {
+      final croppedFile = await ImageCropper().cropImage(
+        sourcePath: pickedFile.path,
+        maxWidth: 512,
+        maxHeight: 512,
+        aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
+        compressFormat: ImageCompressFormat.png,
+        compressQuality: 95,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: '裁剪头像',
+            toolbarColor: appColors.backgroundColor,
+            toolbarWidgetColor: appColors.primaryText,
+            statusBarLight: !isDark,
+            navBarLight: !isDark,
+            backgroundColor: appColors.backgroundColor,
+            activeControlsWidgetColor: appColors.mainButtonBg,
+            cropFrameColor: appColors.mainButtonBg,
+            cropGridColor: appColors.secondaryText.withOpacity(0.35),
+            dimmedLayerColor: Colors.black.withOpacity(0.55),
+            lockAspectRatio: true,
+            showCropGrid: true,
+            cropStyle: CropStyle.circle,
+          ),
+          IOSUiSettings(
+            title: '裁剪头像',
+            doneButtonTitle: '完成',
+            cancelButtonTitle: '取消',
+            aspectRatioLockEnabled: true,
+            resetAspectRatioEnabled: false,
+            aspectRatioPickerButtonHidden: true,
+            cropStyle: CropStyle.circle,
+          ),
+        ],
+      );
+      if (croppedFile == null) return;
+      uploadFile = File(croppedFile.path);
+    } catch (error) {
+      Log().d('裁剪头像失败: $error');
+      if (context.mounted) {
+        JournalToast.showError(context, '头像裁剪失败，请重试');
+      }
+      _updatingAvatar = false;
+      return;
+    }
 
     // 2. 上传 (自动处理 Loading UI)
     String userId = user.value.userId;
     if (context.mounted) {
       String? url = await QiniuStorageService().uploadFile(
-          filePath: file.path,
+          filePath: uploadFile.path,
           userId: userId,
           prefix: "avatar",
           context: context // 传入 context 自动展示 loading
           );
-      if (url == null) return; // 上传失败内部已经处理了 Toast
+      if (url == null) {
+        _updatingAvatar = false;
+        return; // 上传失败内部已经处理了 Toast
+      }
 
       // 3. 更新业务数据
       if (context.mounted) {
-        _updateAvatarApi(url, context);
+        await _updateAvatarApi(url, context);
       }
+    } else {
+      _updatingAvatar = false;
     }
   }
 
-  void _updateAvatarApi(String url, BuildContext context) {
-    HttpRequest.request(Method.patch, "/user", params: {
-      "avatarUrl": url,
-    }, success: (data) {
-      // 更新本地状态
-      user.value.avatarUrl = url;
-      update(['profile']);
-      // 如果需要同步更新 LayoutController
-      var layoutCtrl = Get.find<LayoutController>();
-      layoutCtrl.user.value.avatarUrl = url;
-      layoutCtrl.update(["user"]);
+  Future<void> _updateAvatarApi(String url, BuildContext context) async {
+    final previousUrl = user.value.avatarUrl;
+    _applyAvatarUrl(url);
+    if (context.mounted) {
+      JournalToast.showLoading(context, text: "更新头像");
+    }
 
-      JournalToast.showSuccess(context, "更新成功");
-    });
+    try {
+      final response = await HttpRequest.request<dynamic>(
+        Method.patch,
+        "/user",
+        params: {"avatarUrl": url},
+      );
+      JournalToast.dismiss();
+      if (response is! Map || response['code'] != 0) {
+        _applyAvatarUrl(previousUrl);
+        if (context.mounted) {
+          final message = response is Map
+              ? (response['msg'] ?? response['errorMsg'] ?? "头像更新失败")
+              : "头像更新失败";
+          JournalToast.showError(context, message.toString());
+        }
+        return;
+      }
+      _applyAvatarUrl(url);
+      if (context.mounted) {
+        JournalToast.showSuccess(context, "更新成功");
+      }
+    } catch (error) {
+      JournalToast.dismiss();
+      _applyAvatarUrl(previousUrl);
+      Log().d("更新头像失败: $error");
+      if (context.mounted) {
+        JournalToast.showError(context, "头像更新失败，请重试");
+      }
+    } finally {
+      _updatingAvatar = false;
+    }
+  }
+
+  void _applyAvatarUrl(String url) {
+    user.value = userWithAvatarUrl(user.value, url);
+    user.refresh();
+    update(['profile']);
+
+    if (Get.isRegistered<LayoutController>()) {
+      final layoutCtrl = Get.find<LayoutController>();
+      layoutCtrl.user.value = userWithAvatarUrl(layoutCtrl.user.value, url);
+      layoutCtrl.user.refresh();
+      layoutCtrl.update(["user"]);
+    }
   }
 
   void contact() {

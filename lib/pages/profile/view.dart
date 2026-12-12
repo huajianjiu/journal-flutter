@@ -116,10 +116,12 @@ class ProfilePage extends GetView<ProfileController> {
                           height: 64.r,
                           width: 64.r,
                           fit: BoxFit.cover,
-                          errorBuilder: (c, e, s) => Container(
-                              color: appColors.chartPalette[4],
-                              width: 64.r,
-                              height: 64.r),
+                          errorBuilder: (c, e, s) => Image.asset(
+                            kDefaultAvatarAsset,
+                            width: 64.r,
+                            height: 64.r,
+                            fit: BoxFit.cover,
+                          ),
                         ),
                       ),
                     ),
