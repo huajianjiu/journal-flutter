@@ -6,11 +6,16 @@ import 'package:get/get.dart';
 import 'package:journal/components/journal_toast.dart';
 import 'package:journal/core/log.dart';
 import 'package:journal/models/item_library_model.dart';
-import 'package:journal/request/request.dart';
+import 'package:journal/services/checklist_api_client.dart';
 import 'package:journal/util/qiniu_storage.dart';
 import 'package:journal/util/media_util.dart';
 
 class ItemLibraryController extends GetxController {
+  final ChecklistApiClient _checklistApiClient;
+
+  ItemLibraryController({ChecklistApiClient? checklistApiClient})
+      : _checklistApiClient = checklistApiClient ?? ChecklistApiClient();
+
   final RxString searchQuery = "".obs;
   final TextEditingController searchController = TextEditingController();
   // 4. 新增：清空搜索框逻辑
@@ -27,6 +32,7 @@ class ItemLibraryController extends GetxController {
 
   // 状态：加载中
   final RxBool isLoading = false.obs;
+  final RxBool isSubmitting = false.obs;
 
   // 预设分类（参考截图 IMG_2994）
   final RxList<String> categories = ["衣物", "数码产品", "洗漱", "证件", "医药", "其它"].obs;
@@ -40,33 +46,14 @@ class ItemLibraryController extends GetxController {
   Future<void> fetchItems() async {
     isLoading.value = true;
     try {
-      var data = await HttpRequest.request(
-        Method.get,
-        "/checklist/item/list/all",
-      );
-
-      if (data['data'] != null) {
-        final list = List<ItemLibrary>.from(
-            (data['data'] as List).map((item) => ItemLibrary.fromJson(item)));
-        allItems.value = list;
-        final Set<String> mergedCategories = {};
-
-        // A. 先加入预设分类 (保证这些基础选项一直都在，方便新增时选择)
-        mergedCategories.addAll(["衣物", "数码产品", "洗漱", "证件", "医药", "其它"]);
-
-        // B. 遍历后端返回的数据，把用户自定义的分类也加进去
-        for (var item in list) {
-          if (item.category != null && item.category!.isNotEmpty) {
-            mergedCategories.add(item.category!);
-          }
-        }
-
-        // C. 更新到 RxList，界面会自动刷新
-        categories.assignAll(mergedCategories.toList());
-      }
+      final list = await _checklistApiClient.listItems();
+      allItems.assignAll(list);
+      _mergeCategories(list);
+      update(["item_library"]);
+    } on ChecklistApiException catch (e) {
+      Log().d("获取物品库失败: ${e.message}");
     } catch (e) {
-      print(e);
-      Get.snackbar("获取物品失败", e.toString());
+      Log().d("获取物品库异常: $e");
     } finally {
       isLoading.value = false;
     }
@@ -114,38 +101,46 @@ class ItemLibraryController extends GetxController {
   }
 
   // 新增物品
-  Future<void> addItem(
-      String name, String category, String? img, BuildContext context) async {
-    if (name.isEmpty) return;
-    try {
-      JournalToast.showLoading(context, text: "添加中...");
-      await HttpRequest.request(
-        Method.post,
-        params: {"name": name, "category": category, "img": img},
-        "/checklist/item/add",
-        success: (data) {
-          // 本地乐观更新
-          allItems.add(ItemLibrary(
-              id: DateTime.now().millisecondsSinceEpoch,
-              name: name,
-              category: category,
-              img: img, // 保存图片
-              createTime: DateTime.now().toIso8601String()));
+  Future<bool> addItem(
+      String name, String category, String? img, BuildContext? context) async {
+    final normalizedName = name.trim();
+    final normalizedCategory = category.trim();
+    if (normalizedName.isEmpty) {
+      _showError(context, "请输入物品名称");
+      return false;
+    }
+    if (isSubmitting.value) return false;
+    isSubmitting.value = true;
 
-          JournalToast.dismiss();
-          JournalToast.showSuccess(context, "已添加 $name");
-        },
-        fail: (code, msg) {
-          JournalToast.dismiss();
-          JournalToast.showError(context, "添加失败: $msg");
-        },
-      );
-    } catch (e) {
-      // handle error
-      JournalToast.dismiss();
-      if (context.mounted) {
-        JournalToast.showError(context, "添加失败: $e");
+    try {
+      if (context != null && context.mounted) {
+        JournalToast.showLoading(context, text: "添加中...");
       }
+      final created = await _checklistApiClient.addItem(
+        name: normalizedName,
+        category: normalizedCategory.isEmpty ? "其它" : normalizedCategory,
+        img: img,
+      );
+      allItems.add(created);
+      _mergeCategories(allItems);
+      update(["item_library"]);
+      if (context != null && context.mounted) {
+        JournalToast.dismiss();
+        JournalToast.showSuccess(context, "已添加 $normalizedName");
+      }
+      return true;
+    } on ChecklistApiException catch (e) {
+      if (context != null && context.mounted) {
+        _showError(context, e.message);
+      }
+      return false;
+    } catch (e) {
+      if (context != null && context.mounted) {
+        _showError(context, "添加失败，请稍后重试");
+      }
+      return false;
+    } finally {
+      isSubmitting.value = false;
     }
   }
 
@@ -188,19 +183,33 @@ class ItemLibraryController extends GetxController {
   }
 
   // 删除物品
-  Future<void> deleteItem(int id, BuildContext context) async {
+  Future<bool> deleteItem(int id, BuildContext? context) async {
+    if (isSubmitting.value) return false;
+    isSubmitting.value = true;
     try {
-      JournalToast.showLoading(context, text: "删除中...");
-      await HttpRequest.request(
-        Method.post,
-        "/checklist/item/delete/$id",
-      );
-      allItems.removeWhere((item) => item.id == id);
-    } catch (e) {
-      if (context.mounted) {
-        JournalToast.dismiss();
-        JournalToast.showError(context, "删除失败");
+      if (context != null && context.mounted) {
+        JournalToast.showLoading(context, text: "删除中...");
       }
+      await _checklistApiClient.deleteItem(id);
+      allItems.removeWhere((item) => item.id == id);
+      update(["item_library"]);
+      if (context != null && context.mounted) {
+        JournalToast.dismiss();
+        JournalToast.showSuccess(context, "物品已删除");
+      }
+      return true;
+    } on ChecklistApiException catch (e) {
+      if (context != null && context.mounted) {
+        _showError(context, e.message);
+      }
+      return false;
+    } catch (e) {
+      if (context != null && context.mounted) {
+        _showError(context, "删除失败，请稍后重试");
+      }
+      return false;
+    } finally {
+      isSubmitting.value = false;
     }
   }
 
@@ -213,38 +222,84 @@ class ItemLibraryController extends GetxController {
   }
 
   // 更新物品
-  Future<void> updateItem(ItemLibrary item, BuildContext context) async {
+  Future<bool> updateItem(ItemLibrary item, BuildContext? context) async {
+    if (item.id == null || item.id! <= 0) {
+      _showError(context, "物品尚未保存，无法更新");
+      return false;
+    }
+    final normalizedName = item.name?.trim() ?? "";
+    if (normalizedName.isEmpty) {
+      _showError(context, "请输入物品名称");
+      return false;
+    }
+    if (isSubmitting.value) return false;
+    isSubmitting.value = true;
+
     try {
-      JournalToast.showLoading(context, text: "更新中...");
-      await HttpRequest.request(
-        Method.post,
-        "/checklist/item/update",
-        params: {
-          "id": item.id,
-          "name": item.name,
-          "category": item.category,
-          "img": item.img, // 图片 URL
-          "createTime": item.createTime, //以此保持对象完整性
-          // "userId": userId // 通常后端 @UserId 注解会自动从 Token 获取，前端无需传
-        },
-        success: (data) {
-          JournalToast.dismiss();
-          // 本地更新列表，避免重新请求网络
-          int index = allItems.indexWhere((e) => e.id == item.id);
-          if (index != -1) {
-            allItems[index] = item;
-            allItems.refresh(); // 通知 Obx 更新
-          }
-          Get.back(); // 关闭弹窗
-          JournalToast.showSuccess(context, "更新成功");
-        },
-        fail: (code, msg) {
-          JournalToast.dismiss();
-          JournalToast.showError(context, "更新失败: $msg");
-        },
+      if (context != null && context.mounted) {
+        JournalToast.showLoading(context, text: "更新中...");
+      }
+      final request = ItemLibrary(
+        id: item.id,
+        name: normalizedName,
+        category:
+            (item.category ?? "").trim().isEmpty ? "其它" : item.category!.trim(),
+        icon: item.icon,
+        img: item.img,
+        createTime: item.createTime,
       );
+      final updated = await _checklistApiClient.updateItem(request);
+      final index = allItems.indexWhere((e) => e.id == updated.id);
+      if (index != -1) {
+        allItems[index] = updated;
+      } else {
+        allItems.add(updated);
+      }
+      _mergeCategories(allItems);
+      update(["item_library"]);
+      if (context != null && context.mounted) {
+        JournalToast.dismiss();
+        Get.back();
+        JournalToast.showSuccess(context, "更新成功");
+      }
+      return true;
+    } on ChecklistApiException catch (e) {
+      if (context != null && context.mounted) {
+        _showError(context, e.message);
+      }
+      return false;
     } catch (e) {
       Log().d("更新物品异常:  $e");
+      if (context != null && context.mounted) {
+        _showError(context, "更新失败，请稍后重试");
+      }
+      return false;
+    } finally {
+      isSubmitting.value = false;
+    }
+  }
+
+  void _mergeCategories(List<ItemLibrary> items) {
+    final merged = <String>{
+      "衣物",
+      "数码产品",
+      "洗漱",
+      "证件",
+      "医药",
+      "其它",
+    };
+    for (final item in items) {
+      if (item.category != null && item.category!.isNotEmpty) {
+        merged.add(item.category!);
+      }
+    }
+    categories.assignAll(merged.toList());
+  }
+
+  void _showError(BuildContext? context, String message) {
+    if (context != null && context.mounted) {
+      JournalToast.dismiss();
+      JournalToast.showError(context, message);
     }
   }
 }

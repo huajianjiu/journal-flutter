@@ -15,6 +15,7 @@ import 'package:journal/models/trip_item.dart';
 import 'package:journal/pages/mission_dashboard/widget/trip_edit_dialog.dart';
 import 'package:journal/request/request.dart';
 import 'package:journal/routers.dart';
+import 'package:journal/services/checklist_api_client.dart';
 import 'package:journal/services/trip_image_recognition_client.dart';
 import 'package:journal/services/voice_service.dart'; // ⚠️ 确保你已经创建了这个文件
 import 'package:journal/util/dialog_util.dart';
@@ -50,10 +51,14 @@ class MissionController extends GetxController {
   var flightStatus = "值机中".obs;
   final ImagePicker _picker = ImagePicker();
   final TripImageRecognitionClient _tripImageRecognitionClient;
+  final ChecklistApiClient _checklistApiClient;
 
-  MissionController({TripImageRecognitionClient? tripImageRecognitionClient})
-      : _tripImageRecognitionClient =
-            tripImageRecognitionClient ?? TripImageRecognitionClient();
+  MissionController({
+    TripImageRecognitionClient? tripImageRecognitionClient,
+    ChecklistApiClient? checklistApiClient,
+  })  : _tripImageRecognitionClient =
+            tripImageRecognitionClient ?? TripImageRecognitionClient(),
+        _checklistApiClient = checklistApiClient ?? ChecklistApiClient();
 
   // ========================================================================
   // 2. 初始化与生命周期
@@ -158,14 +163,15 @@ class MissionController extends GetxController {
   // 获取当前清单详情
   Future<void> loadItems() async {
     try {
-      final data = await HttpRequest.request(
-          Method.get, "/checklist/trip/detail/current");
-      if (data != null) {
-        currentTrip.value = Trip.fromJson(data['data']);
-        tasks.assignAll((currentTrip.value?.itemList) ?? []);
-      }
+      final trip = await _checklistApiClient.currentTrip();
+      currentTrip.value = trip;
+      tasks.assignAll(trip?.itemList ?? []);
+      update(["mission"]);
     } catch (e) {
-      print("获取当前清单失败: $e");
+      currentTrip.value = null;
+      tasks.clear();
+      update(["mission"]);
+      developer.log("获取当前清单失败: $e");
     }
   }
 
@@ -202,13 +208,12 @@ class MissionController extends GetxController {
     isLoading.value = true;
     update(["mission"]);
     try {
-      final data = await HttpRequest.request(
-          Method.get, "/checklist/trip/detail/$tripId");
-      if (data != null) {
-        currentTrip.value = Trip.fromJson(data);
-      }
+      currentTrip.value = await _checklistApiClient.tripDetail(tripId);
+      tasks.assignAll(currentTrip.value?.itemList ?? []);
     } catch (e) {
-      print("切换清单失败: $e");
+      currentTrip.value = null;
+      tasks.clear();
+      developer.log("切换清单失败: $e");
     } finally {
       isLoading.value = false;
       update(["mission"]);

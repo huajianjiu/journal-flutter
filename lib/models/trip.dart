@@ -15,13 +15,17 @@ class Trip {
   });
 
   factory Trip.fromJson(Map<String, dynamic> json) {
+    final itemListJson = json['itemList'];
     return Trip(
-      id: json['id'],
-      name: json['name'],
-      isCurrent: json['current'] ?? false,
-      itemList: json['itemList'] != null
-          ? (json['itemList'] as List).map((i) => TripItem.fromJson(i)).toList()
-          : null,
+      id: json['id'] is num ? (json['id'] as num).toInt() : 0,
+      name: json['name']?.toString() ?? '',
+      isCurrent: json['current'] == true,
+      itemList: itemListJson is List
+          ? itemListJson
+              .whereType<Map>()
+              .map((item) => TripItem.fromJson(Map<String, dynamic>.from(item)))
+              .toList()
+          : const [],
     );
   }
 }

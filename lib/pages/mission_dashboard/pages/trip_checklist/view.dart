@@ -5,7 +5,6 @@ import 'package:journal/models/trip.dart';
 import 'package:journal/models/item_library_model.dart';
 import 'package:journal/models/trip_item.dart';
 import 'package:journal/pages/mission_dashboard/util/task_icon_mapper.dart';
-import 'package:journal/routers.dart';
 import 'package:journal/util/dialog_util.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:journal/components/journal_nav_bar.dart';
@@ -32,7 +31,7 @@ class TripChecklistPage extends GetView<TripListController> {
             rightBarItems: [
               NavBarItem(
                 onTap: () {
-                  Get.toNamed(Routers.TemplateListPageUrl);
+                  _showTripDialog(context, isAdd: true);
                 },
                 iconWidget: Container(
                   padding:
@@ -575,22 +574,29 @@ class TripChecklistPage extends GetView<TripListController> {
                   Text(isAdd ? "新建行程" : "重命名",
                       style: const TextStyle(
                           fontSize: 18, fontWeight: FontWeight.bold)),
-                  TextButton(
-                    onPressed: () {
-                      if (isAdd) {
-                        controller.addTrip(nameController.text, context);
-                      } else {
-                        trip!.name = nameController.text;
-                        controller.updateTrip(trip, context);
-                        Get.back();
-                      }
-                    },
-                    style: TextButton.styleFrom(
-                        backgroundColor: const Color(0xFF2B2E33),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 6)),
-                    child: Text(isAdd ? "创建" : "保存"),
+                  Obx(
+                    () => TextButton(
+                      onPressed: isAdd && controller.isCreating.value
+                          ? null
+                          : () {
+                              if (isAdd) {
+                                controller.addTrip(
+                                    nameController.text, context);
+                              } else {
+                                trip!.name = nameController.text;
+                                controller.updateTrip(trip, context);
+                                Get.back();
+                              }
+                            },
+                      style: TextButton.styleFrom(
+                          backgroundColor: const Color(0xFF2B2E33),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 6)),
+                      child: Text(isAdd && controller.isCreating.value
+                          ? "创建中..."
+                          : (isAdd ? "创建" : "保存")),
+                    ),
                   )
                 ],
               ),

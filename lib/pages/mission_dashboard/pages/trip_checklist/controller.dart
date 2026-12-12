@@ -1,14 +1,21 @@
+import 'dart:developer' as developer;
+
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:journal/components/journal_toast.dart';
-import 'package:journal/core/log.dart';
 import 'package:journal/models/trip_item.dart';
 import 'package:journal/request/request.dart';
-import 'package:journal/models/trip.dart'; // 引入你的新模型
+import 'package:journal/models/trip.dart';
 import 'package:journal/models/item_library_model.dart';
+import 'package:journal/services/checklist_api_client.dart';
 
 class TripListController extends GetxController {
+  final ChecklistApiClient _checklistApiClient;
+
+  TripListController({ChecklistApiClient? checklistApiClient})
+      : _checklistApiClient = checklistApiClient ?? ChecklistApiClient();
+
   final RxString searchQuery = "".obs;
   final TextEditingController searchController = TextEditingController();
 
@@ -19,6 +26,7 @@ class TripListController extends GetxController {
 
   final RxList<Trip> allTrips = <Trip>[].obs;
   final RxBool isLoading = false.obs;
+  final RxBool isCreating = false.obs;
 
   EasyRefreshController easyRefreshController = EasyRefreshController();
 
@@ -32,15 +40,12 @@ class TripListController extends GetxController {
   Future<void> fetchTrips() async {
     isLoading.value = true;
     try {
-      var data = await HttpRequest.request(Method.get, "/checklist/trip/list");
-      if (data != null) {
-        List rawList = data is List ? data : (data['data'] ?? []);
-
-        allTrips.value = rawList.map((item) => Trip.fromJson(item)).toList();
-        print(allTrips);
-      }
+      allTrips.assignAll(await _checklistApiClient.listTrips());
+      update(["trip_list"]);
+    } on ChecklistApiException catch (e) {
+      developer.log("获取行程失败: ${e.message}");
     } catch (e) {
-      Log().d("获取行程失败: $e");
+      developer.log("获取行程失败: $e");
     } finally {
       isLoading.value = false;
     }
@@ -63,21 +68,34 @@ class TripListController extends GetxController {
 
   // --- 2. 行程的 CRUD 操作 ---
   Future<void> addTrip(String name, BuildContext context) async {
-    if (name.isEmpty) return;
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty) {
+      JournalToast.showError(context, "请输入清单名称");
+      return;
+    }
+    if (isCreating.value) return;
+    isCreating.value = true;
     try {
       JournalToast.showLoading(context, text: "创建中...");
-      await HttpRequest.request(
-        Method.post,
-        "/checklist/trip/create", // 假设的新建接口
-        params: {"name": name},
-        success: (_) {
-          JournalToast.dismiss();
-          Get.back();
-          fetchTrips();
-        },
-      );
+      await _checklistApiClient.createTrip(normalizedName);
+      await fetchTrips();
+      JournalToast.dismiss();
+      if (context.mounted) {
+        Get.back();
+        JournalToast.showSuccess(context, "清单已创建");
+      }
+    } on ChecklistApiException catch (e) {
+      JournalToast.dismiss();
+      if (context.mounted) {
+        JournalToast.showError(context, e.message);
+      }
     } catch (e) {
       JournalToast.dismiss();
+      if (context.mounted) {
+        JournalToast.showError(context, "创建清单失败，请稍后重试");
+      }
+    } finally {
+      isCreating.value = false;
     }
   }
 
@@ -152,7 +170,7 @@ class TripListController extends GetxController {
             (data['data'] as List).map((item) => ItemLibrary.fromJson(item)));
       }
     } catch (e) {
-      Log().d("获取物品库失败: $e");
+      developer.log("获取物品库失败: $e");
     }
     return [];
   }

@@ -490,22 +490,34 @@ class ItemLibraryPage extends GetView<ItemLibraryController> {
                   const Text("新增物品",
                       style:
                           TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                  TextButton(
-                    onPressed: () {
-                      // 提交时带上 controller.tempImgUrl.value
-                      controller.addItem(
-                          nameController.text,
-                          categoryController.text,
-                          controller.tempImgUrl.value,
-                          context);
-                    },
-                    style: TextButton.styleFrom(
-                      backgroundColor: Colors.teal,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 24, vertical: 8),
+                  Obx(
+                    () => TextButton(
+                      onPressed: controller.isSubmitting.value
+                          ? null
+                          : () async {
+                              final added = await controller.addItem(
+                                  nameController.text,
+                                  categoryController.text,
+                                  controller.tempImgUrl.value,
+                                  context);
+                              if (added && context.mounted) {
+                                Get.back();
+                              }
+                            },
+                      style: TextButton.styleFrom(
+                        backgroundColor: Colors.teal,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 8),
+                      ),
+                      child: controller.isSubmitting.value
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text("完成"),
                     ),
-                    child: const Text("完成"),
                   )
                 ],
               ),

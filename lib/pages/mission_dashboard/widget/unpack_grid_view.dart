@@ -18,6 +18,20 @@ class UnpackGridView extends GetView<MissionController> {
       sliver: Obx(() {
         final isPackingMode = controller.isPackingMode.value;
 
+        if (controller.currentTrip.value == null) {
+          return SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(40),
+              child: Center(
+                child: Text(
+                  "尚无清单，请先创建一个背包清单",
+                  style: TextStyle(color: appColors.secondaryText),
+                ),
+              ),
+            ),
+          );
+        }
+
         final allItems = controller.currentTrip.value?.itemList ?? [];
         final unPackedTasks = allItems.where((t) => !t.isPacked).toList();
 
