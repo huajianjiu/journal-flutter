@@ -157,7 +157,7 @@ class LabPage extends GetView<LabController> {
                     title: "桑基图分析",
                     icon: _buildIcon(Icons.hub_outlined, appColors,
                         customColor: Colors.purple),
-                    onTap: () => controller.nav2SankeyChart(),
+                    onTap: () => controller.nav2SankeyChart(context),
                   ),
                   Cell(
                     title: "电子鱼缸",

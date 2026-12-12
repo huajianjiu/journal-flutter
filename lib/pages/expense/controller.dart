@@ -207,33 +207,67 @@ class ExpensePageController extends GetxController {
   }
 
   Future<bool> updateExpense(context) async {
-    JournalToast.showLoading(context, text: "修改中");
+    if (_saving) return false;
+    final validationMessage = validateExpenseForSave(expense.value);
+    if (validationMessage != null) {
+      JournalToast.showError(context, validationMessage);
+      return false;
+    }
 
-    await HttpRequest.request(
-      Method.patch,
-      "/expense",
-      params: expense.value,
-      success: (data) {
-        JournalToast.dismiss();
-        JournalToast.showSuccess(context, "修改成功",
-            duration: const Duration(seconds: 1));
-        eventBus.fire(const NeedRefreshData(
-          refreshActivityList: true,
-          refreshCurrentActivity: true,
-          refreshChartsList: true,
-        ));
-        Future.delayed(const Duration(seconds: 1));
+    _saving = true;
+    final creating = expense.value.expenseId.trim().isEmpty;
+    JournalToast.showLoading(context, text: "保存中");
+
+    try {
+      final response = await HttpRequest.request<dynamic>(
+        creating ? Method.post : Method.patch,
+        "/expense",
+        params: expense.value.toJson(),
+      );
+      JournalToast.dismiss();
+      if (response is! Map || response['code'] != 0) {
+        final message = response is Map
+            ? (response['msg'] ?? response['errorMsg'] ?? "保存失败")
+            : "保存失败，请稍后重试";
+        if (context.mounted) {
+          JournalToast.showError(context, message.toString());
+        }
+        return false;
+      }
+
+      if (creating) {
+        final data = response['data'];
+        if (data is Map) {
+          final expenseId = data['expenseId'];
+          if (expenseId is String && expenseId.isNotEmpty) {
+            expense.value.expenseId = expenseId;
+          }
+        }
+      }
+      eventBus.fire(const NeedRefreshData(
+        refreshActivityList: true,
+        refreshCurrentActivity: true,
+        refreshChartsList: true,
+      ));
+      if (context.mounted) {
+        JournalToast.showSuccess(
+          context,
+          creating ? "保存成功" : "修改成功",
+          duration: const Duration(seconds: 1),
+        );
         Get.back(result: true);
-        return true;
-      },
-      fail: (code, msg) {
-        JournalToast.dismiss();
-        JournalToast.showError(context, msg,
-            duration: const Duration(seconds: 1));
-      },
-    );
-
-    return true;
+      }
+      return true;
+    } catch (error) {
+      Log().d("保存账单失败: $error");
+      if (context.mounted) {
+        JournalToast.showError(context, "保存失败，请稍后重试");
+      }
+      return false;
+    } finally {
+      _saving = false;
+      JournalToast.dismiss();
+    }
   }
 
   void modifyExpenseItem() {}
@@ -316,6 +350,7 @@ class ExpensePageController extends GetxController {
   }
 
   RxBool isRec = false.obs;
+  bool _saving = false;
   void autoCategorizeByLabel(context) {
     if (isRec.value) return;
     // 防抖
@@ -324,12 +359,19 @@ class ExpensePageController extends GetxController {
       return;
     }
     isRec.value = true;
-    HttpRequest.request(Method.get, "/ai/type?sentence=${expense.value.label}",
-        success: (data) {
+    final path = Uri(
+      path: "/ai/type",
+      queryParameters: {"sentence": expense.value.label.trim()},
+    ).toString();
+    HttpRequest.request(Method.get, path, success: (data) {
       isRec.value = false;
-      data as dynamic;
-      print(data);
-      expense.value.type = data as String;
+      if (data is! String || data.trim().isEmpty) {
+        if (context.mounted) {
+          JournalToast.showError(context, "分类结果无效，请重试");
+        }
+        return;
+      }
+      expense.value.type = data.trim();
       update(["expense_item"]);
     }, fail: (code, msg) {
       isRec.value = false;
@@ -338,4 +380,20 @@ class ExpensePageController extends GetxController {
       }
     });
   }
+}
+
+String? validateExpenseForSave(Expense expense) {
+  if (expense.activityId.trim().isEmpty) {
+    return "请选择所属账本";
+  }
+  if (expense.label.trim().isEmpty) {
+    return "请输入商品或事项";
+  }
+  if (expense.type.trim().isEmpty) {
+    return "请选择分类";
+  }
+  if (expense.price <= 0) {
+    return "请输入正确的金额";
+  }
+  return null;
 }

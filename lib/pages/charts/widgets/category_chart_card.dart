@@ -209,36 +209,65 @@ class _CategoryChartCardState extends State<CategoryChartCard> {
               thickness: 0.5,
               color: appColors.secondaryText.withOpacity(0.2)),
 
-          // 遍历明细
-          if (controller.expenseList.isEmpty)
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: 10.h),
-              child: Center(
-                  child: Text("暂无明细",
+          Obx(() {
+            if (controller.expenseListLoading.value) {
+              return Padding(
+                padding: EdgeInsets.symmetric(vertical: 12.h),
+                child: const Center(
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              );
+            }
+            if (controller.expenseListError.value.isNotEmpty) {
+              return GestureDetector(
+                onTap: () => controller.loadExpenseList(item.name),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10.h),
+                  child: Center(
+                    child: Text(
+                      controller.expenseListError.value,
                       style: TextStyle(
-                          fontSize: 12.sp, color: appColors.secondaryText))),
-            )
-          else
-            ListView.separated(
-              physics:
-                  const NeverScrollableScrollPhysics(), // 嵌套在Column里，禁止自身滚动
-              shrinkWrap: true, // 根据内容高度自适应
+                          fontSize: 12.sp, color: appColors.secondaryText),
+                    ),
+                  ),
+                ),
+              );
+            }
+            if (controller.expenseList.isEmpty) {
+              return Padding(
+                padding: EdgeInsets.symmetric(vertical: 10.h),
+                child: Center(
+                  child: Text(
+                    "暂无明细",
+                    style: TextStyle(
+                        fontSize: 12.sp, color: appColors.secondaryText),
+                  ),
+                ),
+              );
+            }
+            return ListView.separated(
+              physics: const NeverScrollableScrollPhysics(),
+              shrinkWrap: true,
               itemCount: controller.expenseList.length,
               separatorBuilder: (_, __) => SizedBox(height: 12.h),
               itemBuilder: (context, index) {
                 final detail = controller.expenseList[index];
                 return Row(
                   children: [
-                    // 日期
                     Container(
                       padding:
                           EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
                       decoration: BoxDecoration(
-                        // color: Colors.white,
                         borderRadius: BorderRadius.circular(4.r),
                       ),
                       child: Text(
-                        detail.expenseTime.substring(5, 16),
+                        detail.expenseTime.length >= 16
+                            ? detail.expenseTime.substring(5, 16)
+                            : detail.expenseTime,
                         style: TextStyle(
                             fontSize: 10.sp,
                             color: appColors.secondaryText,
@@ -246,7 +275,6 @@ class _CategoryChartCardState extends State<CategoryChartCard> {
                       ),
                     ),
                     SizedBox(width: 12.w),
-                    // 备注
                     Expanded(
                       child: Text(
                         detail.label,
@@ -256,11 +284,10 @@ class _CategoryChartCardState extends State<CategoryChartCard> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    // 金额
                     Text(
                       detail.positive == 0
                           ? "-${detail.price.toStringAsFixed(1)}"
-                          : "+${detail.price.toStringAsFixed(1)}", // 加上负号
+                          : "+${detail.price.toStringAsFixed(1)}",
                       style: TextStyle(
                         fontSize: 13.sp,
                         fontWeight: FontWeight.w600,
@@ -271,7 +298,8 @@ class _CategoryChartCardState extends State<CategoryChartCard> {
                   ],
                 );
               },
-            ),
+            );
+          }),
         ],
       ),
     );

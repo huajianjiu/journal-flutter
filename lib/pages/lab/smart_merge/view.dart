@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'; // 用于 HapticFeedback
 import 'package:journal/components/journal_nav_bar.dart';
 import 'package:journal/core/app_theme_colors.dart';
+import 'package:journal/event_bus/event_bus.dart';
+import 'package:journal/event_bus/need_refresh_data.dart';
 import 'package:journal/models/merge_candidate.dart'; // 确保你的模型类路径正确
 import 'package:journal/request/request.dart';
 
@@ -17,7 +19,9 @@ class _SmartMergePageState extends State<SmartMergePage> {
   final GlobalKey<AnimatedListState> _listKey = GlobalKey<AnimatedListState>();
 
   bool _isLoading = true;
+  String? _loadError;
   List<MergeSuggestion> suggestions = [];
+  final Set<String> _mergingIds = {};
 
   @override
   void initState() {
@@ -26,25 +30,36 @@ class _SmartMergePageState extends State<SmartMergePage> {
   }
 
   void _loadData() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
       final res =
           await HttpRequest.request(Method.get, "/expense/merge/suggest");
 
-      if (res["code"] == 0 && res["data"] != null) {
-        final dataList = res["data"] as List;
+      if (res is! Map || res["code"] != 0) {
+        throw res is Map
+            ? (res["msg"] ?? res["errorMsg"] ?? "加载建议失败")
+            : "网络请求失败";
+      }
+      final dataList = res["data"];
+      if (dataList == null) {
+        if (mounted) setState(() => suggestions = []);
+      } else if (dataList is List) {
         final list = dataList
-            .map<MergeSuggestion>((e) => MergeSuggestion.fromJson(e))
+            .whereType<Map>()
+            .map((e) => MergeSuggestion.fromJson(Map<String, dynamic>.from(e)))
             .toList();
 
         if (mounted) {
-          setState(() {
-            suggestions = list;
-          });
+          setState(() => suggestions = list);
         }
+      } else {
+        throw const FormatException("建议数据格式错误");
       }
     } catch (e) {
-      print("Error: $e");
+      if (mounted) setState(() => _loadError = "加载失败，点击重试");
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -53,8 +68,9 @@ class _SmartMergePageState extends State<SmartMergePage> {
   }
 
   // 🔥 核心逻辑：处理合并请求 + 动画 + 震动
-  void _handleMerge(
+  Future<bool> _handleMerge(
       String suggestionId, String targetName, List<String> sourceNames) async {
+    if (!_mergingIds.add(suggestionId)) return false;
     // 1. 触感反馈 (震动)
     HapticFeedback.mediumImpact();
 
@@ -69,7 +85,7 @@ class _SmartMergePageState extends State<SmartMergePage> {
         },
       );
 
-      if (res["code"] == 0) {
+      if (res is Map && res["code"] == 0) {
         // 3. 成功后执行动画移除
         final index = suggestions.indexWhere((e) => e.id == suggestionId);
 
@@ -104,8 +120,14 @@ class _SmartMergePageState extends State<SmartMergePage> {
             ),
           );
         }
+        eventBus.fire(const NeedRefreshData(
+          refreshChartsList: true,
+          refreshActivityList: true,
+          refreshCurrentActivity: true,
+        ));
+        return true;
       } else {
-        throw res["msg"] ?? "未知错误";
+        throw res is Map ? (res["msg"] ?? res["errorMsg"] ?? "未知错误") : "网络请求失败";
       }
     } catch (e) {
       if (mounted) {
@@ -117,6 +139,9 @@ class _SmartMergePageState extends State<SmartMergePage> {
           ),
         );
       }
+      return false;
+    } finally {
+      _mergingIds.remove(suggestionId);
     }
   }
 
@@ -132,7 +157,7 @@ class _SmartMergePageState extends State<SmartMergePage> {
           // 这里传入空回调即可，因为组件即将消失
           child: MergeGroupCard(
             suggestion: item,
-            onMerge: (_, __, ___) async {},
+            onMerge: (_, __, ___) async => false,
           ),
         ),
       ),
@@ -150,25 +175,33 @@ class _SmartMergePageState extends State<SmartMergePage> {
       appBar: const JournalNavBar(title: "智能整理"),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : suggestions.isEmpty
-              ? _buildEmptyState(appColors) // 全部完成后显示庆祝页
-              : AnimatedList(
-                  key: _listKey,
-                  padding: const EdgeInsets.all(16),
-                  initialItemCount: suggestions.length,
-                  itemBuilder: (context, index, animation) {
-                    return FadeTransition(
-                      opacity: animation,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: MergeGroupCard(
-                          suggestion: suggestions[index],
-                          onMerge: _handleMerge,
-                        ),
-                      ),
-                    );
-                  },
-                ),
+          : _loadError != null
+              ? Center(
+                  child: TextButton.icon(
+                    onPressed: _loadData,
+                    icon: const Icon(Icons.refresh),
+                    label: Text(_loadError!),
+                  ),
+                )
+              : suggestions.isEmpty
+                  ? _buildEmptyState(appColors) // 全部完成后显示庆祝页
+                  : AnimatedList(
+                      key: _listKey,
+                      padding: const EdgeInsets.all(16),
+                      initialItemCount: suggestions.length,
+                      itemBuilder: (context, index, animation) {
+                        return FadeTransition(
+                          opacity: animation,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: MergeGroupCard(
+                              suggestion: suggestions[index],
+                              onMerge: _handleMerge,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
     );
   }
 
@@ -215,8 +248,8 @@ class _SmartMergePageState extends State<SmartMergePage> {
 
 class MergeGroupCard extends StatefulWidget {
   final MergeSuggestion suggestion;
-  final Function(String id, String targetName, List<String> sourceNames)
-      onMerge;
+  final Future<bool> Function(
+      String id, String targetName, List<String> sourceNames) onMerge;
 
   const MergeGroupCard({
     super.key,
@@ -268,17 +301,13 @@ class _MergeGroupCardState extends State<MergeGroupCard> {
     // 开启 Loading
     setState(() => _isSubmitting = true);
 
-    // 调用父组件逻辑 (父组件负责发请求和移除动画)
-    // 注意：这里我们不需要 await，因为父组件移除动画后，这个组件会被销毁
-    widget.onMerge(widget.suggestion.id ?? "", targetName, selectedSources);
-
-    // 如果失败了父组件没有移除这个卡片，我们可能需要重置 loading，
-    // 但在这个简单的交互中，我们可以假设父组件会处理 Snack bar，
-    // 这里为了保险起见，可以延迟几秒重置（如果还在树上的话）
-    if (mounted) {
-      Future.delayed(const Duration(seconds: 3), () {
-        if (mounted) setState(() => _isSubmitting = false);
-      });
+    final succeeded = await widget.onMerge(
+      widget.suggestion.id ?? "",
+      targetName,
+      selectedSources,
+    );
+    if (mounted && !succeeded) {
+      setState(() => _isSubmitting = false);
     }
   }
 

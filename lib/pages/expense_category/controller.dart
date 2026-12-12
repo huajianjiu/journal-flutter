@@ -13,6 +13,7 @@ class ExpenseTypePickerController extends GetxController {
   static const String keyExpenseSort = "key_expense_sort_order";
   static const String keyIncomeSort = "key_income_sort_order";
   final RxBool isEditMode = false.obs;
+  final RxBool isSubmitting = false.obs;
   int _fetchGeneration = 0;
   ExpenseTypePickerController();
 
@@ -81,12 +82,20 @@ class ExpenseTypePickerController extends GetxController {
   }
 
   // --- 核心功能 1: 删除 ---
-  void deleteCategory(
-      bool isExpense, int id, String name, BuildContext context) {
-    // 调用接口
-    HttpRequest.request(Method.delete, "/expense/custom/type",
-        params: {"id": id}).then((_) {
-      // 成功后更新 UI
+  Future<bool> deleteCategory(
+      bool isExpense, int id, String name, BuildContext context) async {
+    if (isSubmitting.value) return false;
+    isSubmitting.value = true;
+    try {
+      final response = await HttpRequest.request<dynamic>(
+        Method.delete,
+        "/expense/custom/type?id=$id",
+      );
+      if (response is! Map || response['code'] != 0) {
+        throw response is Map
+            ? (response['msg'] ?? response['errorMsg'] ?? '删除失败')
+            : '网络请求失败';
+      }
       if (isExpense) {
         expenseList.removeWhere((item) => item['id'] == id);
         _saveSortOrder(true); // 删除后更新排序记录
@@ -97,7 +106,15 @@ class ExpenseTypePickerController extends GetxController {
       if (context.mounted) {
         JournalToast.showSuccess(context, "删除成功");
       }
-    });
+      return true;
+    } catch (e) {
+      if (context.mounted) {
+        JournalToast.showError(context, e.toString());
+      }
+      return false;
+    } finally {
+      isSubmitting.value = false;
+    }
   }
 
   // --- 核心功能 2: 拖拽排序 ---
@@ -124,15 +141,48 @@ class ExpenseTypePickerController extends GetxController {
     SpUtil.putStringList(isExpense ? keyExpenseSort : keyIncomeSort, names);
   }
 
-  Future<void> addCategory(bool isExpense, String name) async {
-    final response = await HttpRequest.request<dynamic>(
-        Method.post, "/expense/custom/type",
-        params: {
-          "typeName": name,
-          "type": isExpense ? "expense" : "income",
-        });
-    if (response is Map && response['code'] == 0) {
-      await _fetchData(promotedName: name, promotedIsExpense: isExpense);
+  Future<bool> addCategory(
+      bool isExpense, String name, BuildContext context) async {
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty) {
+      JournalToast.showError(context, "请输入分类名称");
+      return false;
+    }
+    final canonicalName = normalizedName.replaceAll(RegExp(r'\s+'), '');
+    final existingCategories = isExpense ? expenseList : incomeList;
+    final duplicate = existingCategories.any((item) =>
+        item['labelName']
+            .toString()
+            .replaceAll(RegExp(r'\s+'), '')
+            .toLowerCase() ==
+        canonicalName.toLowerCase());
+    if (duplicate) {
+      JournalToast.showError(context, "分类已存在");
+      return false;
+    }
+    if (isSubmitting.value) return false;
+    isSubmitting.value = true;
+    try {
+      final response = await HttpRequest.request<dynamic>(
+          Method.post, "/expense/custom/type",
+          params: {
+            "typeName": canonicalName,
+            "type": isExpense ? "expense" : "income",
+          });
+      if (response is! Map || response['code'] != 0) {
+        throw response is Map
+            ? (response['msg'] ?? response['errorMsg'] ?? '新增失败')
+            : '网络请求失败';
+      }
+      await _fetchData(
+          promotedName: canonicalName, promotedIsExpense: isExpense);
+      if (context.mounted) JournalToast.showSuccess(context, "分类已添加");
+      return true;
+    } catch (e) {
+      if (context.mounted) JournalToast.showError(context, e.toString());
+      return false;
+    } finally {
+      isSubmitting.value = false;
     }
   }
 
@@ -141,9 +191,9 @@ class ExpenseTypePickerController extends GetxController {
         title: "新建类别",
         content: "请输入类别名称",
         textInputAction: TextInputAction.done,
-        confirmText: "确认", onConfirmWithInput: (v) {
-      addCategory(isExpense, v);
-      Get.back();
+        confirmText: "确认", onConfirmWithInput: (v) async {
+      final created = await addCategory(isExpense, v, context);
+      if (created && context.mounted) Get.back();
     });
   }
 }

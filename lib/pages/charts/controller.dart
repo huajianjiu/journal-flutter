@@ -61,6 +61,8 @@ class ChartsController extends GetxController {
 
   RxList<ChartDataModel> groupByTypeCharts =
       RxList<ChartDataModel>.empty(growable: true);
+  final RxBool isPageLoading = true.obs;
+  int _dataLoadRequestId = 0;
 
   EasyRefreshController refreshController = EasyRefreshController();
   RxList<Activity> allActivityList = RxList<Activity>.empty(growable: true);
@@ -79,29 +81,50 @@ class ChartsController extends GetxController {
   ScrollController scrollController = ScrollController();
 
   RxList<Expense> expenseList = RxList<Expense>.empty(growable: true);
+  final RxBool expenseListLoading = false.obs;
+  final RxString expenseListError = ''.obs;
 
-  void loadExpenseList(String typeName) async {
-    var data = await HttpRequest.request(
-      Method.get,
-      "/expense/list/${_getCurrentActivityId()}/type?type=$typeName",
-      params: {},
-    );
-    if (data != null && data["data"] != null && data["data"] is List) {
-      List<Expense> result = List<Expense>.from(
-          (data["data"] as List).map((e) => Expense.fromJson(e)));
-
-      expenseList.value = result;
+  Future<void> loadExpenseList(String typeName) async {
+    final activityId = _getCurrentActivityId();
+    if (activityId.isEmpty || typeName.trim().isEmpty) return;
+    expenseListLoading.value = true;
+    expenseListError.value = '';
+    update(["expense_list", "charts"]);
+    try {
+      final path = Uri(
+        path: "/expense/list/$activityId/type",
+        queryParameters: {'type': typeName.trim()},
+      ).toString();
+      final response = await HttpRequest.request<dynamic>(Method.get, path);
+      if (response is! Map || response['code'] != 0) {
+        throw response is Map
+            ? (response['msg'] ?? response['errorMsg'] ?? '加载明细失败')
+            : '网络请求失败';
+      }
+      final data = response['data'];
+      if (data is! List) throw const FormatException('明细数据格式错误');
+      expenseList.value = data
+          .whereType<Map>()
+          .map((item) => Expense.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
+    } catch (e) {
+      expenseList.clear();
+      expenseListError.value = '加载失败，点击重试';
+      Log().d('加载分类账单失败: $e');
+    } finally {
+      expenseListLoading.value = false;
       update(["expense_list", "charts"]);
     }
   }
 
-  void loadCalendarData(DateTime month) async {
+  Future<void> loadCalendarData(DateTime month) async {
     final requestId = ++_calendarRequestId;
     focusedDay.value = month;
     calendarData.clear();
     update(["calendar_chart"]);
     String monthStr = DateFormat('yyyy-MM').format(month);
     String activityId = _getCurrentActivityId();
+    if (activityId.isEmpty) return;
 
     try {
       // 假设你的接口返回如下结构：
@@ -173,18 +196,36 @@ class ChartsController extends GetxController {
   }
 
   // 1. 初始化数据入口
-  initData({bool forceRefreshActivity = false}) async {
+  Future<void> initData({
+    bool forceRefreshActivity = false,
+    bool showPageLoading = true,
+  }) async {
+    final requestId = ++_dataLoadRequestId;
+    if (showPageLoading) {
+      isPageLoading.value = true;
+      update(["charts"]);
+    }
+
     // 只有在列表为空，或者强制刷新时，才请求 ActivityList
     isAnalyzing.value = false;
     judgeString.value = "";
-    if (allActivityList.isEmpty || forceRefreshActivity) {
-      await _loadActivityList();
+    try {
+      if (allActivityList.isEmpty || forceRefreshActivity) {
+        await _loadActivityList();
+      }
+      if (requestId != _dataLoadRequestId) return;
+
+      // 图表和日历都完成后，才结束首屏加载，避免页面内容分批闪现。
+      await Future.wait([
+        loadCalendarData(DateTime.now()),
+        _loadChartData(),
+      ]);
+    } finally {
+      if (requestId == _dataLoadRequestId) {
+        isPageLoading.value = false;
+        update(["charts"]);
+      }
     }
-
-    loadCalendarData(DateTime.now());
-
-    // 加载完 Activity 后（确保有了 currentActivityId），再并行加载图表
-    await _loadChartData();
   }
 
   // 2. 加载 Activity 列表 (并行加载个人的和加入的)
@@ -322,33 +363,33 @@ class ChartsController extends GetxController {
   Future<void> processStreamResponse(Stream stream) async {
     final StringBuffer buffer = StringBuffer();
 
-    // 处理流式响应
-    await for (var data in stream) {
-      final bytes = data as List<int>;
-      final decodedData = utf8.decode(bytes);
-      List<String> jsonData = decodedData.split('data: ');
-      jsonData = jsonData.where((element) => element.isNotEmpty).toList();
-      for (var content in jsonData) {
-        if (content == '[DONE]') {
-          isAnalyzing.value = false;
-          break;
-        }
-
-        try {
+    try {
+      // 处理流式响应
+      await for (var data in stream) {
+        final bytes = data as List<int>;
+        final decodedData = utf8.decode(bytes);
+        List<String> jsonData = decodedData.split('data: ');
+        jsonData = jsonData.where((element) => element.isNotEmpty).toList();
+        for (var content in jsonData) {
+          if (content == '[DONE]') {
+            break;
+          }
           if (content.isNotEmpty) {
             buffer.write(content);
             judgeString.value = buffer.toString();
-
-            update(["chat"]);
+            update(["charts"]);
           }
           if (content == 'stop') {
             print(buffer.toString());
             break;
           }
-        } catch (e) {
-          print('Error parsing JSON: $e');
         }
       }
+    } catch (error) {
+      Log().d("AI 消费分析失败: $error");
+    } finally {
+      isAnalyzing.value = false;
+      update(["charts"]);
     }
   }
 
@@ -391,7 +432,7 @@ class ChartsController extends GetxController {
       Log().d("need refresh data: $data");
       if (data.refreshChartsList) {
         // 这里如果是单纯刷新图表，不需要强制刷新 ActivityList
-        initData(forceRefreshActivity: false);
+        initData(forceRefreshActivity: false, showPageLoading: false);
       }
     });
   }
