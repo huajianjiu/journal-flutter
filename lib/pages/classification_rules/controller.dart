@@ -14,8 +14,7 @@ class ClassificationRulesController extends GetxController {
   @override
   void onInit() async {
     super.onInit();
-    var result =
-        await HttpRequest.request(Method.get, "/api/ai-config/current");
+    var result = await HttpRequest.request(Method.get, "/ai-config/current");
 
     UserAIConfig config = UserAIConfig.fromJson(result['data']);
     ruleInputController.text = config.specialConfig;
@@ -45,8 +44,7 @@ class ClassificationRulesController extends GetxController {
     Log().d("saveRules content: $content");
     UserAIConfig newConfig = UserAIConfig(specialConfig: content);
 
-    await HttpRequest.request(
-        Method.post, "/api/ai-config/update/special-config",
+    await HttpRequest.request(Method.post, "/ai-config/update/special-config",
         params: newConfig.toJson(), success: (data) {
       // 2. 关闭 Loading
       isSaving.value = false;

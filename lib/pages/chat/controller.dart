@@ -97,8 +97,7 @@ class ChatController extends GetxController {
 
   /// 获取当前配置并回显
   void _fetchCurrentConfig() async {
-    var result =
-        await HttpRequest.request(Method.get, "/api/ai-config/current");
+    var result = await HttpRequest.request(Method.get, "/ai-config/current");
 
     if (result != null) {
       try {

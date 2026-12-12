@@ -137,8 +137,7 @@ class AiConfigV2Controller extends GetxController {
 
   /// 获取当前配置并回显
   void _fetchCurrentConfig() async {
-    var result =
-        await HttpRequest.request(Method.get, "/api/ai-config/current");
+    var result = await HttpRequest.request(Method.get, "/ai-config/current");
 
     if (result != null) {
       try {
@@ -172,7 +171,7 @@ class AiConfigV2Controller extends GetxController {
       themeColorHex: selectedPreset.bgColors[0].value.toRadixString(16),
     );
 
-    await HttpRequest.request(Method.post, "/api/ai-config/update",
+    await HttpRequest.request(Method.post, "/ai-config/update",
         params: newConfig.toJson(), success: (data) {
       Get.snackbar("保存成功", "现在的管家是 ${selectedPreset.name}",
           backgroundColor: selectedPreset.themeColor,
