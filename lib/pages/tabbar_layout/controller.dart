@@ -11,7 +11,6 @@ import 'package:journal/models/app_tab_item.dart';
 import 'package:journal/models/user.dart';
 
 import 'package:journal/pages/charts/view.dart';
-import 'package:journal/pages/chat/view.dart';
 import 'package:journal/pages/current_activity/view.dart';
 import 'package:journal/pages/expense/view.dart';
 import 'package:journal/pages/lab/controller.dart';
@@ -259,17 +258,17 @@ class LayoutController extends GetxController {
           icon: Icons.home_outlined,
           page: CurrentActivityPage(
               activitySwitcherGuideKey: guideTargets.activitySwitcher)),
-      AppTabItem(
-          id: 'assistant',
-          label: 'AI聊天',
-          icon: Icons.chat_bubble_outline,
-          page: const ChatPage(),
-          isEnabled: true),
       // AppTabItem(
       //     id: 'folder',
       //     label: '账本列表',
       //     icon: Icons.folder_outlined,
       //     page: const ActivityListPage()),
+      AppTabItem(
+          id: 'misson',
+          label: '面板',
+          icon: Icons.bookmark_outline_rounded,
+          page: const MissionPage(),
+          isEnabled: true),
       AppTabItem(
           id: 'chat',
           label: '记账',
@@ -286,12 +285,6 @@ class LayoutController extends GetxController {
           label: '个人中心',
           icon: Icons.person_outline,
           page: ProfilePage()),
-      AppTabItem(
-          id: 'misson',
-          label: '面板',
-          icon: Icons.bookmark_outline_rounded,
-          page: const MissionPage(),
-          isEnabled: false),
       AppTabItem(
           id: 'activity_list',
           label: '账本列表',

@@ -6,6 +6,7 @@ import 'package:home_widget/home_widget.dart';
 import 'package:journal/core/app_theme_colors.dart';
 
 import 'package:journal/pages/tabbar_layout/controller.dart';
+import 'package:journal/pages/tabbar_layout/ai_floating_ball.dart';
 import 'package:journal/pages/tabbar_layout/custom_bottom_bar.dart';
 import 'package:journal/routers.dart';
 import 'package:journal/services/guide_manager.dart';
@@ -129,15 +130,23 @@ class _LayoutPageState extends State<LayoutPage>
     return Scaffold(
       backgroundColor: appColors.backgroundColor,
       resizeToAvoidBottomInset: true,
-      body: Obx(() => PageView(
-            physics: const NeverScrollableScrollPhysics(),
-            controller: controller.pageController,
-            children: controller.activeTabs
-                .map((e) => KeyedSubtree(
-                      key: ValueKey(e.id),
-                      child: e.page ?? const SizedBox.shrink(),
-                    ))
-                .toList(),
+      body: Obx(() => Stack(
+            children: [
+              Positioned.fill(
+                child: PageView(
+                  physics: const NeverScrollableScrollPhysics(),
+                  controller: controller.pageController,
+                  children: controller.activeTabs
+                      .map((e) => KeyedSubtree(
+                            key: ValueKey(e.id),
+                            child: e.page ?? const SizedBox.shrink(),
+                          ))
+                      .toList(),
+                ),
+              ),
+              if (!keyboardVisible)
+                const Positioned.fill(child: AiFloatingBall()),
+            ],
           )),
       bottomNavigationBar:
           keyboardVisible ? null : _buildBottomTabBar(context, controller),

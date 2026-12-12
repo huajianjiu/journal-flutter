@@ -7,7 +7,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 // 1. 引入主题配置
 import 'package:journal/core/app_theme_colors.dart';
-import 'package:journal/pages/chat/widgets/appbar.dart';
 import 'package:journal/pages/chat/widgets/bottom.dart';
 
 import 'package:journal/services/local_server.dart';
@@ -38,9 +37,35 @@ class ChatPage extends GetView<ChatController> {
           resizeToAvoidBottomInset: false,
           backgroundColor: appColors.backgroundColor,
           extendBodyBehindAppBar: true,
-          appBar: buildTransparentAppBar(context, appColors, isDark),
           body: Stack(
             children: [
+              Positioned(
+                top: MediaQuery.paddingOf(context).top + 8,
+                left: 14,
+                child: Semantics(
+                  button: true,
+                  label: '返回',
+                  child: GestureDetector(
+                    onTap: Get.back,
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.16),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withOpacity(0.28),
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.arrow_back_ios_new,
+                        size: 18,
+                        color: Colors.white.withOpacity(0.82),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               // ==============================
               // 1. 背景层：动态渐变 + 智能遮罩
               // ==============================

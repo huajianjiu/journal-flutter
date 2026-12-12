@@ -108,7 +108,10 @@ class SpUtil {
 
   static const String keyDisabledTabs = 'key_disabled_tabs';
   static const String keyTabLayoutVersion = 'key_tab_layout_version';
-  static const int currentTabLayoutVersion = 2;
+  static const int currentTabLayoutVersion = 4;
+
+  static const String keyAiBallSide = 'key_ai_ball_side';
+  static const String keyAiBallTopRatio = 'key_ai_ball_top_ratio';
 
   // 保存被禁用的 Tab ID
   Future<bool> saveDisabledTabs(List<String> ids) {
@@ -135,6 +138,28 @@ class SpUtil {
 
   Future<bool> saveTabLayoutVersion(int version) {
     return Get.find<SharedPreferences>().setInt(keyTabLayoutVersion, version);
+  }
+
+  String getAiBallSide() {
+    return Get.find<SharedPreferences>().getString(keyAiBallSide) ?? 'right';
+  }
+
+  double getAiBallTopRatio() {
+    return Get.find<SharedPreferences>().getDouble(keyAiBallTopRatio) ?? 0.72;
+  }
+
+  Future<void> saveAiBallPosition({
+    required String side,
+    required double topRatio,
+  }) async {
+    final preferences = Get.find<SharedPreferences>();
+    await Future.wait([
+      preferences.setString(keyAiBallSide, side),
+      preferences.setDouble(
+        keyAiBallTopRatio,
+        topRatio.clamp(0.08, 0.92),
+      ),
+    ]);
   }
 
   static String? getString(String key) {

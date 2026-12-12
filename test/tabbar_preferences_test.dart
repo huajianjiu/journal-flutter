@@ -56,5 +56,19 @@ void main() {
   test('old persisted layout versions trigger a one-time migration', () {
     expect(shouldMigrateTabLayout(1, 2), isTrue);
     expect(shouldMigrateTabLayout(2, 2), isFalse);
+    expect(shouldMigrateTabLayout(3, 4), isTrue);
+    expect(shouldMigrateTabLayout(4, 4), isFalse);
+  });
+
+  test('AI floating ball position is persisted', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    Get.put<SharedPreferences>(preferences);
+    final service = SpUtil();
+
+    await service.saveAiBallPosition(side: 'left', topRatio: 0.42);
+
+    expect(service.getAiBallSide(), 'left');
+    expect(service.getAiBallTopRatio(), 0.42);
   });
 }
