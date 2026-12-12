@@ -57,14 +57,14 @@ class CodePage extends StatelessWidget {
               SizedBox(height: 12.h),
 
               // 副标题
-              Obx(() => Text(
-                    "已向您的${logic.phoneNum.isEmail ? "邮箱" : "手机号"} ${logic.phoneNum} 发送验证码",
-                    style: TextStyle(
-                      fontSize: 15.sp,
-                      height: 1.5,
-                      color: appColors.secondaryText, // 适配次要文本色
-                    ),
-                  )),
+              Text(
+                "已向您的手机号 ${logic.phoneNum} 发送验证码",
+                style: TextStyle(
+                  fontSize: 15.sp,
+                  height: 1.5,
+                  color: appColors.secondaryText, // 适配次要文本色
+                ),
+              ),
 
               SizedBox(height: 48.h),
 

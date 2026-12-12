@@ -24,7 +24,6 @@ class LoginLogic extends GetxController {
   final TextEditingController controller = TextEditingController();
   SliderController sliderController = SliderController();
   Fluwx fluwx = Fluwx();
-  RxBool isEmailMode = false.obs;
 
   @override
   void dispose() {
@@ -108,17 +107,9 @@ class LoginLogic extends GetxController {
     if (state.phoneNum.value.isEmpty) {
       return;
     }
-    if (isEmailMode.value) {
-      if (!RegexUtil.isEmail(state.phoneNum.value)) {
-        JournalToast.showError(context, '请检查邮箱');
-        return;
-      }
-    } else {
-      //手机号不符合要求
-      if (!RegexUtil.isMobileSimple(state.phoneNum.value)) {
-        JournalToast.showError(context, '请检查手机号');
-        return;
-      }
+    if (!RegexUtil.isMobileSimple(state.phoneNum.value)) {
+      JournalToast.showError(context, '请检查手机号');
+      return;
     }
 
     if (!state.isAgree.value) {
@@ -312,9 +303,5 @@ class LoginLogic extends GetxController {
         target: CustomerServiceChat(
             corpId: 'ww9d9a8a9c7211e1f8',
             url: 'https://work.weixin.qq.com/kfid/kfc001bab61abbb134c'));
-  }
-
-  void toggleEmailMode() {
-    isEmailMode.value = !isEmailMode.value;
   }
 }

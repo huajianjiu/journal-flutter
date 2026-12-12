@@ -15,6 +15,7 @@ import 'package:journal/util/toast_util.dart';
 import 'package:journal/config/feature_flags.dart';
 
 import 'logic.dart';
+import 'phone_login.dart';
 
 class LoginPage extends StatelessWidget {
   const LoginPage({Key? key}) : super(key: key);
@@ -37,7 +38,7 @@ class LoginPage extends StatelessWidget {
               SizedBox(height: 100.h),
               _buildWelcomeText(appColors),
               SizedBox(height: 6.h),
-              _buildRegTipText(logic, appColors),
+              _buildRegTipText(appColors),
               SizedBox(height: 40.h),
               _buildInput(logic, appColors),
               SizedBox(height: 25.h),
@@ -66,80 +67,73 @@ class LoginPage extends StatelessWidget {
     );
   }
 
-  Widget _buildRegTipText(LoginLogic logic, AppThemeColors appColors) {
-    return Obx(() => Text(
-          "未注册的${logic.isEmailMode.value ? "邮箱" : "手机号"}登陆成功后将自动注册",
-          style: TextStyle(
-            fontSize: 14.sp,
-            color: appColors.secondaryText,
-          ),
-        ));
+  Widget _buildRegTipText(AppThemeColors appColors) {
+    return Text(
+      "未注册的手机号登陆成功后将自动注册",
+      style: TextStyle(
+        fontSize: 14.sp,
+        color: appColors.secondaryText,
+      ),
+    );
   }
 
   // --- 输入框 ---
   Widget _buildInput(LoginLogic logic, AppThemeColors appColors) {
-    return Obx(() {
-      final isEmail = logic.isEmailMode.value;
-      return Container(
-        decoration: BoxDecoration(
-            color: appColors.cardBackground,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4))
-            ]),
-        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 4.h),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 50.w,
-              child: Text(
-                isEmail ? "邮箱" : "+86",
-                style: TextStyle(
-                    fontSize: 16.sp,
-                    fontWeight: FontWeight.bold,
-                    color: appColors.primaryText),
-              ),
+    return Container(
+      decoration: BoxDecoration(
+          color: appColors.cardBackground,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withOpacity(0.04),
+                blurRadius: 16,
+                offset: const Offset(0, 4))
+          ]),
+      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 4.h),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 50.w,
+            child: Text(
+              "+86",
+              style: TextStyle(
+                  fontSize: 16.sp,
+                  fontWeight: FontWeight.bold,
+                  color: appColors.primaryText),
             ),
-            Expanded(
-              child: TextField(
-                controller: logic.controller,
-                textInputAction: TextInputAction.done,
-                keyboardType:
-                    isEmail ? TextInputType.emailAddress : TextInputType.number,
-                maxLength: isEmail ? 50 : 11,
-                autofocus: false,
-                cursorColor: appColors.primaryText,
-                style: TextStyle(
-                    fontSize: 16.sp,
-                    color: appColors.primaryText,
-                    fontWeight: FontWeight.w500),
-                decoration: InputDecoration(
-                  border: InputBorder.none,
-                  counterText: "",
-                  hintText: isEmail ? "请输入邮箱" : "请输入手机号",
-                  hintStyle: TextStyle(
-                      color: appColors.secondaryText.withOpacity(0.5),
-                      fontSize: 15.sp),
-                  contentPadding: EdgeInsets.symmetric(vertical: 14.h),
-                ),
-                inputFormatters: [
-                  isEmail
-                      ? FilteringTextInputFormatter.allow(
-                          RegExp(r'[a-zA-Z0-9@.]'))
-                      : FilteringTextInputFormatter.allow(RegExp(r'[0-9]')),
-                ],
-                onChanged: (value) {
-                  logic.state.phoneNum.value = value;
-                },
+          ),
+          Expanded(
+            child: TextField(
+              controller: logic.controller,
+              textInputAction: TextInputAction.done,
+              keyboardType: TextInputType.number,
+              maxLength: 11,
+              autofocus: false,
+              cursorColor: appColors.primaryText,
+              style: TextStyle(
+                  fontSize: 16.sp,
+                  color: appColors.primaryText,
+                  fontWeight: FontWeight.w500),
+              decoration: InputDecoration(
+                border: InputBorder.none,
+                counterText: "",
+                hintText: "请输入手机号",
+                hintStyle: TextStyle(
+                    color: appColors.secondaryText.withOpacity(0.5),
+                    fontSize: 15.sp),
+                contentPadding: EdgeInsets.symmetric(vertical: 14.h),
               ),
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[0-9]')),
+              ],
+              onChanged: (value) {
+                logic.state.phoneNum.value = value;
+              },
             ),
-          ],
-        ),
-      );
-    });
+          ),
+        ],
+      ),
+    );
   }
 
   // --- 协议 ---
@@ -198,9 +192,8 @@ class LoginPage extends StatelessWidget {
     return Container(
       margin: EdgeInsets.symmetric(vertical: 30.w),
       child: Obx(() {
-        final isEmail = logic.isEmailMode.value;
         final input = logic.state.phoneNum.value;
-        final isValid = isEmail ? input.isEmail : input.isPhoneNumber;
+        final isValid = isValidPhoneNumber(input);
 
         return SizedBox(
           width: double.infinity,
@@ -237,30 +230,33 @@ class LoginPage extends StatelessWidget {
   // --- 第三方登录 (恢复图片资源) ---
   Widget _buildAnotherLoginType(
       BuildContext context, LoginLogic logic, AppThemeColors appColors) {
+    final hasThirdPartyLogin = (kAppleLoginEnabled && Platform.isIOS) ||
+        (kWechatLoginEnabled && SpUtil.getWeChatInstalled());
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          "或通过以下方式登录",
-          style: TextStyle(fontSize: 12.sp, color: appColors.secondaryText),
-        ),
-        SizedBox(height: 30.h),
-        Obx(() => Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // 手机号/邮箱切换按钮保留，它不是第三方登录
-                _buildSwitchModeButton(logic, appColors),
-                if (kAppleLoginEnabled && Platform.isIOS) ...[
-                  SizedBox(width: 60.w),
-                  _buildAppleButton(context, logic, appColors),
-                ],
-                if (kWechatLoginEnabled && SpUtil.getWeChatInstalled()) ...[
-                  SizedBox(width: 60.w),
-                  _buildWechatButton(context, logic, appColors),
-                ],
+        if (hasThirdPartyLogin) ...[
+          Text(
+            "或通过以下方式登录",
+            style: TextStyle(fontSize: 12.sp, color: appColors.secondaryText),
+          ),
+          SizedBox(height: 30.h),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (kAppleLoginEnabled && Platform.isIOS) ...[
+                SizedBox(width: 60.w),
+                _buildAppleButton(context, logic, appColors),
               ],
-            )),
-        SizedBox(height: 40.h),
+              if (kWechatLoginEnabled && SpUtil.getWeChatInstalled()) ...[
+                SizedBox(width: 60.w),
+                _buildWechatButton(context, logic, appColors),
+              ],
+            ],
+          ),
+          SizedBox(height: 40.h),
+        ],
         TextButton(
           onPressed: () => logic.contact(),
           child: Text(
@@ -272,28 +268,7 @@ class LoginPage extends StatelessWidget {
     );
   }
 
-  // 1. 切换 手机/邮箱 按钮 (恢复图片资源 + 适配颜色)
-  Widget _buildSwitchModeButton(LoginLogic logic, AppThemeColors appColors) {
-    bool isEmailMode = logic.isEmailMode.value;
-    return CustomAuthButton(
-      onPressed: () => logic.toggleEmailMode(),
-      style: _getCircleButtonStyle(
-        bgColor: appColors.cardBackground,
-        iconColor: appColors.primaryText, // 传入主色，用于 Tint 图片
-        appColors: appColors,
-      ),
-      authIcon: AuthIcon(
-        iconSize: 22.r,
-        // 恢复原来的图片路径
-        iconPath:
-            isEmailMode ? "assets/icons/phone.png" : "assets/icons/email.png",
-        // 关键点：给图片着色，适配深浅模式
-        color: appColors.primaryText,
-      ),
-    );
-  }
-
-  // 2. Apple 登录按钮 (恢复图片资源 + 适配颜色)
+  // Apple 登录按钮 (恢复图片资源 + 适配颜色)
   Widget _buildAppleButton(
       BuildContext context, LoginLogic logic, AppThemeColors appColors) {
     return CustomAuthButton(
@@ -319,7 +294,7 @@ class LoginPage extends StatelessWidget {
     );
   }
 
-  // 3. 微信登录按钮 (恢复图片资源 + 保持白色)
+  // 微信登录按钮 (恢复图片资源 + 保持白色)
   Widget _buildWechatButton(
       BuildContext context, LoginLogic logic, AppThemeColors appColors) {
     return CustomAuthButton(

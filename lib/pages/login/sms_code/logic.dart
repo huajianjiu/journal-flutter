@@ -9,6 +9,7 @@ import 'package:journal/util/sp_util.dart';
 import 'package:journal/util/toast_util.dart';
 
 import '../logic.dart';
+import '../phone_login.dart';
 import 'state.dart';
 
 class CodeLogic extends GetxController {
@@ -19,15 +20,7 @@ class CodeLogic extends GetxController {
   ///手机号后四位
   String get phoneNum {
     final loginLogic = Get.find<LoginLogic>();
-    var phone = loginLogic.state.phoneNum.value;
-    if (phone.isNotEmpty && phone.isEmail) {
-      return phone;
-    }
-
-    if (phone.isNotEmpty && phone.length == 11) {
-      return phone.substring(phone.length - 4);
-    }
-    return "";
+    return phoneSuffix(loginLogic.state.phoneNum.value);
   }
 
   /// 验证码输入完成
@@ -44,24 +37,13 @@ class CodeLogic extends GetxController {
   // 获取验证码
   void _sendCode() {
     final loginLogic = Get.find<LoginLogic>();
-    // 判断是邮箱登录还是手机号登录
-    if (loginLogic.isEmailMode.value) {
-      HttpRequest.request(
-        Method.post,
-        "/user/login/emailCode?email=${loginLogic.state.phoneNum.value}",
-      ).then((e) {
-        Log().d(e.toString());
-        _startTimer();
-      });
-    } else {
-      HttpRequest.request(
-        Method.post,
-        "/user/login/smsCode?telephone=${loginLogic.state.phoneNum.value}",
-      ).then((e) {
-        Log().d(e.toString());
-        _startTimer();
-      });
-    }
+    HttpRequest.request(
+      Method.post,
+      smsCodePath(loginLogic.state.phoneNum.value),
+    ).then((e) {
+      Log().d(e.toString());
+      _startTimer();
+    });
   }
 
   @override
@@ -121,9 +103,15 @@ class CodeLogic extends GetxController {
     final loginLogic = Get.find<LoginLogic>();
 
     // 登录！
-    HttpRequest.request(Method.post,
-        "/user/login?telephone=${loginLogic.state.phoneNum.value}&code=${state.code.value}",
-        success: handleLoginSuccess, fail: handleLoginFail);
+    HttpRequest.request(
+      Method.post,
+      phoneLoginPath(
+        telephone: loginLogic.state.phoneNum.value,
+        code: state.code.value,
+      ),
+      success: handleLoginSuccess,
+      fail: handleLoginFail,
+    );
   }
 
   void handleLoginSuccess(e) {
